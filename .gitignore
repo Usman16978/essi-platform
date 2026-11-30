@@ -37,3 +37,7 @@ tmp/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Lockfile is generated per platform on the build host (avoids the npm optional-dependency bug)
+package-lock.json
+
