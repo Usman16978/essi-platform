@@ -103,7 +103,7 @@ export function runExclusive(task) {
  */
 export async function launchChromium({ headless = config.browser.headless, extraArgs = [] } = {}) {
   const { chromium } = await loadPlaywright();
-  const baseArgs = ['--disable-blink-features=AutomationControlled', '--no-sandbox', ...extraArgs];
+  const baseArgs = ['--excludeSwitches=enable-automation', '--disable-infobars', '--no-sandbox', ...extraArgs];
   const preferred = config.browser.channel || 'chrome';
 
   const attempt = async (channel) => {

@@ -67,7 +67,8 @@ export async function spawnChromeWindow(url) {
     '--no-first-run',
     '--no-default-browser-check',
     '--start-maximized',
-    '--disable-blink-features=AutomationControlled',
+    '--excludeSwitches=enable-automation',
+    '--disable-infobars',
     url,
   ];
 

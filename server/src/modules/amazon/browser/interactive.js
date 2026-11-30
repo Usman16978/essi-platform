@@ -255,7 +255,7 @@ export async function verifyState(state, marketplace) {
 
   const launchOptions = {
     headless: true,
-    args: ['--disable-blink-features=AutomationControlled', '--no-sandbox'],
+    args: ['--excludeSwitches=enable-automation', '--disable-infobars', '--no-sandbox'],
   };
   if (config.browser.channel) launchOptions.channel = config.browser.channel;
 
