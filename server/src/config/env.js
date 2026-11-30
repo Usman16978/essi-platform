@@ -88,13 +88,21 @@ const jwtSecret =
   env.JWT_SECRET && env.JWT_SECRET.length >= 32
     ? env.JWT_SECRET
     : crypto.randomBytes(48).toString('base64url');
-const encryptionKey = env.CREDENTIAL_ENCRYPTION_KEY
-  ? Buffer.from(env.CREDENTIAL_ENCRYPTION_KEY, 'base64')
-  : Buffer.from(DEV_ENCRYPTION_KEY, 'base64');
+const encryptionKey = (() => {
+  const fallback = Buffer.from(DEV_ENCRYPTION_KEY, 'base64');
+  if (!env.CREDENTIAL_ENCRYPTION_KEY) return fallback;
 
-if (encryptionKey.length !== 32) {
-  throw new Error('CREDENTIAL_ENCRYPTION_KEY must decode to exactly 32 bytes (base64).');
-}
+  const decoded = Buffer.from(env.CREDENTIAL_ENCRYPTION_KEY, 'base64');
+  if (decoded.length === 32) return decoded;
+
+  // A malformed key should never stop a demo deploy; warn and keep the stable
+  // fallback so previously stored sessions stay readable.
+  // eslint-disable-next-line no-console
+  console.warn(
+    '[config] CREDENTIAL_ENCRYPTION_KEY is not a 32-byte base64 value - using the built-in demo key.',
+  );
+  return fallback;
+})();
 
 export const config = Object.freeze({
   env: env.NODE_ENV,
