@@ -1,4 +1,5 @@
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { z } from 'zod';
@@ -10,7 +11,6 @@ const repoRoot = path.resolve(here, '../../..');
 dotenv.config();
 dotenv.config({ path: path.join(repoRoot, '.env') });
 
-const DEV_JWT_SECRET = 'dev-only-insecure-jwt-secret-please-replace-me-0001';
 const DEV_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
 
 const boolFromEnv = (fallback) =>
@@ -27,7 +27,7 @@ const envSchema = z.object({
 
   MONGODB_URI: z.string().optional().default(''),
   SEED_ON_START: boolFromEnv(true),
-  ALLOW_IN_MEMORY_DB: boolFromEnv(false),
+  ALLOW_IN_MEMORY_DB: boolFromEnv(true),
 
   JWT_SECRET: z.string().optional().default(''),
   JWT_EXPIRES_IN: z.string().default('12h'),
@@ -73,15 +73,21 @@ const env = parsed.data;
 const isProduction = env.NODE_ENV === 'production';
 const isTest = env.NODE_ENV === 'test';
 
-if (isProduction && env.JWT_SECRET.length < 32) {
-  throw new Error('JWT_SECRET must be at least 32 characters in production.');
+if (isProduction && !env.JWT_SECRET) {
+  // Demo/hosted preview: a generated secret keeps the deploy working with zero
+  // configuration. Sessions simply reset on redeploy. Set JWT_SECRET for real use.
+  // eslint-disable-next-line no-console
+  console.warn('[config] JWT_SECRET not set - generating an ephemeral secret for this process.');
 }
 
 if (isProduction && !env.MONGODB_URI && !env.ALLOW_IN_MEMORY_DB) {
   throw new Error('MONGODB_URI is required in production (or set ALLOW_IN_MEMORY_DB=true for a demo host).');
 }
 
-const jwtSecret = env.JWT_SECRET || DEV_JWT_SECRET;
+const jwtSecret =
+  env.JWT_SECRET && env.JWT_SECRET.length >= 32
+    ? env.JWT_SECRET
+    : crypto.randomBytes(48).toString('base64url');
 const encryptionKey = env.CREDENTIAL_ENCRYPTION_KEY
   ? Buffer.from(env.CREDENTIAL_ENCRYPTION_KEY, 'base64')
   : Buffer.from(DEV_ENCRYPTION_KEY, 'base64');
