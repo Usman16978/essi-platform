@@ -20,6 +20,8 @@ services:
       - key: AMAZON_ADAPTER
         value: mock
       - key: ALLOW_SIGNUP
+        value: "false"
+      - key: VITE_SHOW_DEMO_CREDENTIALS
         value: "true"
       - key: AUTOMATION_ENABLED
         value: "false"

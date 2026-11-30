@@ -168,7 +168,7 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          {import.meta.env.DEV && (
+          {(import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO_CREDENTIALS === 'true') && (
             <div className="mt-6 rounded-xl border border-line bg-surface p-3.5">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink">
                 <Lock className="h-3 w-3 text-ink-soft" />
@@ -184,12 +184,14 @@ export default function LoginPage() {
             </div>
           )}
 
-          <p className="mt-6 text-center text-[11px] leading-relaxed text-ink-soft">
-            New here?{' '}
-            <Link to="/signup" className="font-semibold text-brand-600 hover:text-brand-700">
-              Create an account
-            </Link>
-          </p>
+          {import.meta.env.DEV && (
+            <p className="mt-6 text-center text-[11px] leading-relaxed text-ink-soft">
+              New here?{' '}
+              <Link to="/signup" className="font-semibold text-brand-600 hover:text-brand-700">
+                Create an account
+              </Link>
+            </p>
+          )}
 
           <p className="mt-3 text-center text-[11px] leading-relaxed text-ink-soft">
             Protected by httpOnly session cookies. Access is limited to the seller and authorised team
