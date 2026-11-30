@@ -255,6 +255,7 @@ export async function getBrowserSession(marketplace = config.amazon.marketplace)
 }
 
 export async function importBrowserSession({ marketplace, payload }, req) {
+  assertLiveAdapter();
   const market = String(marketplace ?? config.amazon.marketplace).toUpperCase();
 
   let state;
@@ -325,8 +326,19 @@ export async function clearBrowserSession(marketplace, req) {
   return { marketplace: market, hasSession: false, removed };
 }
 
+/** Demo previews cannot touch Amazon, so the linking controls fail fast here. */
+function assertLiveAdapter() {
+  if (config.amazon.adapter === 'mock') {
+    throw ApiError.conflict(
+      'This is a demo preview — it runs on sample data and cannot open Amazon. In the delivered build the account is connected the same way, on your own server.',
+      { code: 'DEMO_PREVIEW' },
+    );
+  }
+}
+
 /** Launches the visible Chrome window used for a one-time sign-in. */
 export async function openSessionBrowser({ marketplace } = {}, req) {
+  assertLiveAdapter();
   const status = await startInteractiveSession(marketplace);
 
   await recordActivity({
@@ -342,6 +354,7 @@ export async function openSessionBrowser({ marketplace } = {}, req) {
 }
 
 export async function saveSessionBrowser({ marketplace } = {}, req) {
+  assertLiveAdapter();
   const result = await saveInteractiveSession(marketplace);
 
   const connection = await AmazonConnection.findOne({ isActive: true });
