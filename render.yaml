@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: acc-automation
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Demo instance: in-memory Mongo + seeded demo data (resets on restart).
+      # Remove both and set MONGODB_URI for a persistent deployment.
+      - key: ALLOW_IN_MEMORY_DB
+        value: "true"
+      - key: SEED_ON_START
+        value: "true"
+      - key: AMAZON_ADAPTER
+        value: mock
+      - key: ALLOW_SIGNUP
+        value: "true"
+      - key: AUTOMATION_ENABLED
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      # 32-byte base64 key for the credential/session vault.
+      - key: CREDENTIAL_ENCRYPTION_KEY
+        sync: false
+      # Set this to the Render URL after the first deploy.
+      - key: CLIENT_ORIGIN
+        sync: false

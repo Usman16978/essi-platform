@@ -1,0 +1,159 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, '../../..');
+
+// `.env` next to the process (server/.env) wins over the repository-level file.
+dotenv.config();
+dotenv.config({ path: path.join(repoRoot, '.env') });
+
+const DEV_JWT_SECRET = 'dev-only-insecure-jwt-secret-please-replace-me-0001';
+const DEV_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
+
+const boolFromEnv = (fallback) =>
+  z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? fallback : value.toLowerCase() === 'true'));
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(4000),
+  CLIENT_ORIGIN: z.string().default('http://localhost:5173'),
+  LOG_LEVEL: z.enum(['error', 'warn', 'info', 'http', 'debug']).default('debug'),
+
+  MONGODB_URI: z.string().optional().default(''),
+  SEED_ON_START: boolFromEnv(true),
+  ALLOW_IN_MEMORY_DB: boolFromEnv(false),
+
+  JWT_SECRET: z.string().optional().default(''),
+  JWT_EXPIRES_IN: z.string().default('12h'),
+  COOKIE_NAME: z.string().default('acc_session'),
+  ALLOW_SIGNUP: boolFromEnv(true),
+
+  CREDENTIAL_ENCRYPTION_KEY: z.string().optional().default(''),
+
+  AMAZON_ADAPTER: z.enum(['mock', 'spapi', 'browser']).default('mock'),
+  AMAZON_READ_ONLY: boolFromEnv(true),
+  AMAZON_LIVE_ORDERS: boolFromEnv(false),
+  AMAZON_BROWSER_ENABLED: boolFromEnv(false),
+  AMAZON_MARKETPLACE: z.string().trim().default('US'),
+  AMAZON_BRAND_NAME: z.string().trim().optional().default(''),
+  AMAZON_CREATOR_CONNECTIONS_URL: z.string().trim().optional().default(''),
+  MESSAGE_SYNC_ENABLED: boolFromEnv(true),
+
+  BROWSER_HEADLESS: boolFromEnv(true),
+  BROWSER_CHANNEL: z.string().trim().optional().default(''),
+  BROWSER_SLOWMO_MS: z.coerce.number().int().nonnegative().default(0),
+  BROWSER_TIMEOUT_MS: z.coerce.number().int().positive().default(45_000),
+  BROWSER_STATE_DIR: z.string().trim().optional().default(''),
+  BROWSER_DEBUG_DIR: z.string().trim().optional().default(''),
+
+  SPAPI_CLIENT_ID: z.string().trim().optional().default(''),
+  SPAPI_CLIENT_SECRET: z.string().trim().optional().default(''),
+  SPAPI_REFRESH_TOKEN: z.string().trim().optional().default(''),
+  SPAPI_SELLER_ID: z.string().trim().optional().default(''),
+  SPAPI_REGION: z.enum(['na', 'eu', 'fe']).default('na'),
+
+  AUTOMATION_ENABLED: boolFromEnv(false),
+  MESSAGE_POLL_CRON: z.string().default('*/5 * * * *'),
+});
+
+const parsed = envSchema.safeParse(process.env);
+
+if (!parsed.success) {
+  const details = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('\n');
+  throw new Error(`Invalid environment configuration:\n${details}`);
+}
+
+const env = parsed.data;
+const isProduction = env.NODE_ENV === 'production';
+const isTest = env.NODE_ENV === 'test';
+
+if (isProduction && env.JWT_SECRET.length < 32) {
+  throw new Error('JWT_SECRET must be at least 32 characters in production.');
+}
+
+if (isProduction && !env.MONGODB_URI && !env.ALLOW_IN_MEMORY_DB) {
+  throw new Error('MONGODB_URI is required in production (or set ALLOW_IN_MEMORY_DB=true for a demo host).');
+}
+
+const jwtSecret = env.JWT_SECRET || DEV_JWT_SECRET;
+const encryptionKey = env.CREDENTIAL_ENCRYPTION_KEY
+  ? Buffer.from(env.CREDENTIAL_ENCRYPTION_KEY, 'base64')
+  : Buffer.from(DEV_ENCRYPTION_KEY, 'base64');
+
+if (encryptionKey.length !== 32) {
+  throw new Error('CREDENTIAL_ENCRYPTION_KEY must decode to exactly 32 bytes (base64).');
+}
+
+export const config = Object.freeze({
+  env: env.NODE_ENV,
+  isProduction,
+  isDevelopment: env.NODE_ENV === 'development',
+  isTest,
+  port: env.PORT,
+  logLevel: env.LOG_LEVEL,
+  repoRoot,
+
+  mongoUri: env.MONGODB_URI,
+  allowInMemoryDb: env.ALLOW_IN_MEMORY_DB,
+  // Demo seeding is allowed in production only for an in-memory demo instance.
+  seedOnStart: env.SEED_ON_START && (!isProduction || env.ALLOW_IN_MEMORY_DB),
+
+  auth: {
+    jwtSecret,
+    jwtExpiresIn: env.JWT_EXPIRES_IN,
+    cookieName: env.COOKIE_NAME,
+    cookieMaxAgeMs: 12 * 60 * 60 * 1000,
+    secureCookie: isProduction,
+    allowSignup: env.ALLOW_SIGNUP,
+    usedDevFallback: !env.JWT_SECRET,
+  },
+
+  encryptionKey,
+  usedDevEncryptionFallback: !env.CREDENTIAL_ENCRYPTION_KEY,
+
+  clientOrigins: env.CLIENT_ORIGIN.split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+
+  amazon: {
+    adapter: env.AMAZON_ADAPTER,
+    readOnly: env.AMAZON_READ_ONLY,
+    liveOrders: env.AMAZON_LIVE_ORDERS,
+    browserEnabled: env.AMAZON_BROWSER_ENABLED || env.AMAZON_ADAPTER === 'browser',
+    marketplace: env.AMAZON_MARKETPLACE.toUpperCase(),
+    brandName: env.AMAZON_BRAND_NAME,
+    creatorConnectionsUrl: env.AMAZON_CREATOR_CONNECTIONS_URL || '',
+    messageSyncEnabled: env.MESSAGE_SYNC_ENABLED,
+    automationEnabled: env.AUTOMATION_ENABLED,
+    messagePollCron: env.MESSAGE_POLL_CRON,
+    spapi: {
+      clientId: env.SPAPI_CLIENT_ID,
+      clientSecret: env.SPAPI_CLIENT_SECRET,
+      refreshToken: env.SPAPI_REFRESH_TOKEN,
+      sellerId: env.SPAPI_SELLER_ID,
+      region: env.SPAPI_REGION,
+    },
+  },
+
+  browser: {
+    headless: env.BROWSER_HEADLESS,
+    channel: env.BROWSER_CHANNEL || undefined,
+    slowMoMs: env.BROWSER_SLOWMO_MS,
+    timeoutMs: env.BROWSER_TIMEOUT_MS,
+    marketplace: env.AMAZON_MARKETPLACE.toUpperCase(),
+    creatorConnectionsUrl: env.AMAZON_CREATOR_CONNECTIONS_URL || undefined,
+    stateDir: env.BROWSER_STATE_DIR ? path.resolve(env.BROWSER_STATE_DIR) : path.join(repoRoot, 'data', 'browser-state'),
+    debugDir: env.BROWSER_DEBUG_DIR ? path.resolve(env.BROWSER_DEBUG_DIR) : path.join(repoRoot, 'data', 'browser-debug'),
+  },
+});
+
+if (config.auth.usedDevFallback && !isProduction) {
+  // eslint-disable-next-line no-console
+  console.warn('[config] JWT_SECRET not set - using insecure development fallback. Set it in .env.');
+}

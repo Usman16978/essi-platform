@@ -1,0 +1,49 @@
+import { createApp } from './app.js';
+import { config } from './config/env.js';
+import { logger } from './config/logger.js';
+import { connectDatabase, disconnectDatabase } from './config/db.js';
+import { seedDatabase } from './db/seed/index.js';
+import { startAutomationScheduler, stopAutomationScheduler } from './modules/automation/scheduler.js';
+import { loadAmazonRuntimeConfig } from './modules/amazon/amazon.service.js';
+
+async function main() {
+  const { inMemory } = await connectDatabase();
+
+  if (config.seedOnStart) {
+    const result = await seedDatabase({ inMemory });
+    if (result.seeded) {
+      logger.info('Demo dataset loaded', result.counts);
+    }
+  }
+
+  // Mirror the stored per-account Creator Connections URL/brand into the adapter.
+  await loadAmazonRuntimeConfig().catch((error) => {
+    logger.warn('Could not load Amazon runtime settings', { error: error.message });
+  });
+
+  const app = createApp();
+  startAutomationScheduler();
+  const server = app.listen(config.port, () => {
+    logger.info(`API listening on http://localhost:${config.port} (${config.env})`);
+    logger.info(`Amazon adapter: ${config.amazon.adapter}${config.amazon.adapter === 'mock' ? ' (simulated)' : ''}`);
+  });
+
+  const shutdown = async (signal) => {
+    logger.warn(`${signal} received - shutting down`);
+    stopAutomationScheduler();
+    server.close(async () => {
+      await disconnectDatabase();
+      logger.info('Shutdown complete');
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}
+
+main().catch((error) => {
+  logger.error('Failed to start server', { error });
+  process.exit(1);
+});

@@ -1,0 +1,36 @@
+{
+  "name": "@acc-automation/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "nodemon --watch src --ext js,json src/server.js",
+    "start": "node src/server.js",
+    "seed": "node scripts/seed.js",
+    "smoke": "node scripts/smoke.mjs",
+    "test:ingest": "node scripts/test-ingest.mjs",
+    "amazon:login": "node scripts/amazon-login.mjs",
+    "amazon:session:import": "node scripts/amazon-session.mjs import",
+    "amazon:session:show": "node scripts/amazon-session.mjs show",
+    "amazon:session:clear": "node scripts/amazon-session.mjs clear",
+    "check": "node --check src/server.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.9.5",
+    "playwright": "^1.65.1",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^10.1.4",
+    "nodemon": "^3.1.9"
+  }
+}
