@@ -16,8 +16,7 @@ import {
   startInteractiveSession,
   verifyState,
 } from './browser/interactive.js';
-import { setInboxRuntimeConfig } from './browser/runtime-config.js';
-
+import { setInboxRuntimeConfig, getInboxRuntimeConfig } from './browser/runtime-config.js';
 export async function getAmazonStatus() {
   const connection = await AmazonConnection.findOne({ isActive: true }).lean();
 
@@ -271,9 +270,21 @@ export async function importBrowserSession({ marketplace, payload }, req) {
     throw ApiError.badRequest('That export contained no cookies.', { code: 'SESSION_INVALID' });
   }
 
-  const verified = await verifyState(state, market);
-  if (!verified.ok) {
-    throw ApiError.badRequest(verified.reason, { code: 'NOT_SIGNED_IN' });
+  // The Ads console cannot be validated from a replayed cookie jar in a fresh
+  // browser, so its session is checked in the live window instead of headless.
+  const configuredUrl =
+    getInboxRuntimeConfig().creatorConnectionsUrl ||
+    config.browser.creatorConnectionsUrl ||
+    config.amazon.creatorConnectionsUrl ||
+    '';
+  const isAdsConsole = /advertising\.amazon\.com/i.test(String(configuredUrl));
+
+  let verified = { ok: true, creatorConnections: 'unknown' };
+  if (!isAdsConsole) {
+    verified = await verifyState(state, market);
+    if (!verified.ok) {
+      throw ApiError.badRequest(verified.reason, { code: 'NOT_SIGNED_IN' });
+    }
   }
 
   await writeSessionState(market, state);
