@@ -1,5 +1,5 @@
 import { logger } from '../../../config/logger.js';
-import { debugEndpoint, isDebugEndpointAlive, spawnChromeWindow, waitForDebugEndpoint } from './chrome-process.js';
+import { debugEndpoint, ensureChromeWindow, isDebugEndpointAlive } from './chrome-process.js';
 import { loadPlaywright } from './session.js';
 import { creatorConnectionsUrl, sellerCentralUrl } from './selectors.js';
 import { getInboxRuntimeConfig } from './runtime-config.js';
@@ -27,8 +27,8 @@ export async function withLivePage(marketplace, task) {
       config.browser.creatorConnectionsUrl ||
       sellerCentralUrl('/', market);
 
-    const spawned = await spawnChromeWindow(target);
-    if (spawned && (await waitForDebugEndpoint())) {
+    const ready = await ensureChromeWindow(target);
+    if (ready) {
       browser = await chromium.connectOverCDP(debugEndpoint());
     } else {
       throw new Error(

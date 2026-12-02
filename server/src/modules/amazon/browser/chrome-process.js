@@ -78,8 +78,32 @@ export async function spawnChromeWindow(url) {
   return { executable, pid: child.pid };
 }
 
-export async function waitForDebugEndpoint(timeoutMs = 30_000) {
-  const deadline = Date.now() + timeoutMs;
+/**
+ * Opens the sign-in window at most once.
+ *
+ * Several code paths (status polling, sync, manual clicks) can ask for the
+ * browser at the same time; without this lock each of them spawned a new
+ * Chrome window. The promise is shared and cleared once the port is up.
+ */
+let pendingSpawn = null;
+
+export async function ensureChromeWindow(url) {
+  if (await isDebugEndpointAlive()) return true;
+
+  if (!pendingSpawn) {
+    pendingSpawn = (async () => {
+      const spawned = await spawnChromeWindow(url);
+      if (!spawned) return false;
+      return waitForDebugEndpoint(25_000);
+    })().finally(() => {
+      pendingSpawn = null;
+    });
+  }
+
+  return pendingSpawn;
+}
+
+export async function waitForDebugEndpoint(timeoutMs = 30_000) {  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await isDebugEndpointAlive()) return true;
     await new Promise((resolve) => setTimeout(resolve, 500));

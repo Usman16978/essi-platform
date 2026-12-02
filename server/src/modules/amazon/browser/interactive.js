@@ -6,9 +6,8 @@ import { getInboxRuntimeConfig } from './runtime-config.js';
 import { loadPlaywright, launchChromium, readSessionState, writeSessionState } from './session.js';
 import {
   debugEndpoint,
+  ensureChromeWindow,
   isDebugEndpointAlive,
-  spawnChromeWindow,
-  waitForDebugEndpoint,
 } from './chrome-process.js';
 
 /**
@@ -120,9 +119,9 @@ export async function startInteractiveSession(marketplace = config.amazon.market
     browser = await attachOverCdp();
     persistent = true;
   } else {
-    const spawned = await spawnChromeWindow(target);
+    const ready = await ensureChromeWindow(target);
 
-    if (spawned && (await waitForDebugEndpoint())) {
+    if (ready) {
       browser = await attachOverCdp();
       persistent = true;
     }
