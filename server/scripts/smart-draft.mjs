@@ -1,0 +1,190 @@
+/**
+ * Smart dry run: read the conversation, decide what kind of reply it needs,
+ * pick the matching knowledge-base template, and type it into the composer.
+ * Never presses Send.
+ */
+import { chromium } from 'playwright';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+const API = 'http://localhost:4000/api';
+const SHOTS = 'data/browser-debug/smartdraft';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const rand = (a, b) => a + Math.random() * (b - a);
+
+let cookie = '';
+async function call(method, url, body) {
+  const r = await fetch(API + url, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), Origin: 'http://localhost:5173' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(30000),
+  });
+  for (const e of r.headers.getSetCookie?.() ?? []) {
+    const p = e.split(';')[0];
+    if (p.startsWith('acc_session=')) cookie = p;
+  }
+  const t = await r.text();
+  return t ? JSON.parse(t) : null;
+}
+
+async function shot(page, name) {
+  await fs.mkdir(SHOTS, { recursive: true });
+  const file = path.join(SHOTS, `${String(Date.now()).slice(-6)}-${name.replace(/[^\w-]+/g, '_')}.png`);
+  await page.screenshot({ path: file, fullPage: false }).catch(() => {});
+  return file;
+}
+
+async function humanClick(page, locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('no box');
+  const x = box.x + box.width * rand(0.35, 0.65);
+  const y = box.y + box.height * rand(0.35, 0.65);
+  await page.mouse.move(x - rand(40, 100), y - rand(30, 70), { steps: 14 + Math.round(Math.random() * 10) });
+  await sleep(rand(120, 260));
+  await page.mouse.move(x, y, { steps: 10 });
+  await sleep(rand(80, 160));
+  await page.mouse.down();
+  await sleep(rand(60, 120));
+  await page.mouse.up();
+  await sleep(rand(400, 800));
+}
+
+/** Picks a reply template based on what the creator actually said. */
+function decideReply(latestText, templates) {
+  const text = String(latestText || '').toLowerCase();
+  const pick = (category, fallback) => {
+    const found = templates.find((t) => t.category === category);
+    return found?.content ?? fallback;
+  };
+
+  const hasAsin = /\bb0[a-z0-9]{8}\b/i.test(latestText || '');
+  const hasAddress = /(address|zip|postal|\b[A-Z]{2}\s+\d{5}\b|street|ave|road|lane|court)/i.test(latestText || '');
+
+  if (hasAsin && hasAddress) {
+    return {
+      rule: 'asin + address received -> sample confirmation',
+      category: 'sample_confirmation',
+      body: pick(
+        'sample_confirmation',
+        'Thank you! Everything I need is here, so the sample is on its way. Looking forward to your content!',
+      ),
+    };
+  }
+
+  if (/sample|review|product|try/.test(text)) {
+    return {
+      rule: 'creator asked for a sample -> ask for ASIN + address',
+      category: 'address_request',
+      body: pick(
+        'address_request',
+        'Thanks for reaching out! Please share one product ASIN and your full shipping address so I can send the sample.',
+      ),
+    };
+  }
+
+  if (/thank/.test(text)) {
+    return {
+      rule: 'courtesy message -> short acknowledgement',
+      category: 'initial_response',
+      body: pick('initial_response', 'Thanks for the message! Happy to help — just let me know what you need.'),
+    };
+  }
+
+  return {
+    rule: 'unclassified -> manual review template',
+    category: 'manual_review',
+    body: pick(
+      'manual_review',
+      'Thanks for your message! A team member will review this and get back to you shortly.',
+    ),
+  };
+}
+
+await call('POST', '/auth/login', { email: 'owner@accautomation.dev', password: 'ACCAutomation!2026' });
+const tpl = await call('GET', '/templates');
+const templates = tpl?.data?.items ?? [];
+
+const browser = await chromium.connectOverCDP('http://127.0.0.1:9333');
+const context = browser.contexts()[0];
+const page = context.pages().find((p) => p.url().includes('advertising.amazon.com')) ?? context.pages()[0];
+
+const report = { templates: templates.length, opened: [] };
+
+const button = page.getByRole('button', { name: /message/i }).first();
+if (await button.count()) {
+  await humanClick(page, button);
+  await sleep(rand(2000, 3000));
+}
+
+const rows = page.locator('[data-testid="CHANNEL-SCROLL-CONTAINER"] > div');
+const total = await rows.count();
+const picks = new Set();
+const count = total > 1 && Math.random() < 0.5 ? 2 : 1;
+while (picks.size < Math.min(count, Math.min(total, 4))) picks.add(Math.floor(Math.random() * Math.min(total, 4)));
+report.picked = [...picks];
+
+for (const index of [...picks]) {
+  const row = rows.nth(index);
+  const meta = await row
+    .evaluate((node) => {
+      const img = node.querySelector('img[data-testid="creator-avatar-icon"]');
+      const ps = node.querySelectorAll('p');
+      return { name: img?.getAttribute('alt') ?? ps[0]?.textContent?.trim() ?? '', time: ps[1]?.textContent?.trim() ?? '' };
+    })
+    .catch(() => ({}));
+
+  await humanClick(page, row);
+  await sleep(rand(1500, 2200));
+
+  // Make sure the thread actually opened before reading anything.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (await page.locator('textarea').count()) break;
+    await row.click({ timeout: 5000, force: true }).catch(() => {});
+    await sleep(rand(1500, 2400));
+  }
+
+  if (!(await page.locator('textarea').count())) {
+    report.opened.push({ creator: meta.name, skipped: 'thread did not open' });
+    continue;
+  }
+
+  const bodies = (await page.locator('[data-testid="CHAT-MESSAGE"]').allInnerTexts().catch(() => []))
+    .map((t) => t.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+  const latest = bodies.slice(-1)[0] ?? '';
+  const decision = decideReply(latest, templates);
+
+  const composer = page.locator('textarea').first();
+  let typed = false;
+  if (await composer.count()) {
+    await humanClick(page, composer);
+    await page.keyboard.type(decision.body, { delay: 28 });
+    typed = true;
+    await sleep(rand(600, 1000));
+  }
+
+  const proof = await shot(page, `draft-${meta.name || index}`);
+  report.opened.push({
+    creator: meta.name,
+    lastMessageAt: meta.time,
+    lastMessage: latest.slice(0, 120),
+    matchedRule: decision.rule,
+    templateCategory: decision.category,
+    draft: decision.body,
+    typed,
+    screenshot: proof,
+  });
+
+  const back = page.locator('[data-testid="storm-ui-icon-arrow-left"]').first();
+  if (await back.count()) {
+    await humanClick(page, back);
+    await sleep(rand(1500, 2400));
+  }
+}
+
+report.sendClicked = false;
+await fs.writeFile(path.join(SHOTS, 'report.json'), JSON.stringify(report, null, 2), 'utf8').catch(() => {});
+console.log(JSON.stringify(report, null, 2));
+process.exit(0);

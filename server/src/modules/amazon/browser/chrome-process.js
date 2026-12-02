@@ -79,7 +79,16 @@ export async function spawnChromeWindow(url) {
     args.splice(2, 0, `--profile-directory=${process.env.CHROME_PROFILE_NAME}`);
   }
 
-  const child = spawn(executable, args, { detached: true, stdio: 'ignore' });
+  const isWindows = process.platform === 'win32';
+
+  const child = isWindows
+    ? spawn('cmd.exe', ['/c', 'start', '', executable, ...args], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      })
+    : spawn(executable, args, { detached: true, stdio: 'ignore' });
+
   child.unref();
   logger.info('Chrome window launched for sign-in', { executable, port: DEBUG_PORT });
 
