@@ -50,29 +50,26 @@ async function humanClick(page, locator) {
   await sleep(rand(400, 800));
 }
 
-/** Picks a reply template based on what the creator actually said. */
-function decideReply(latestText, templates) {
-  const text = String(latestText || '').toLowerCase();
-  const pick = (category, fallback) => {
-    const found = templates.find((t) => t.category === category);
-    return found?.content ?? fallback;
-  };
+/** Decides the reply from the WHOLE thread, not just the last bubble. */
+function decideReply({ threadText, lastMessage }, templates) {
+  const all = String(threadText || '');
+  const last = String(lastMessage || '').toLowerCase();
 
-  const hasAsin = /\bb0[a-z0-9]{8}\b/i.test(latestText || '');
-  const hasAddress = /(address|zip|postal|\b[A-Z]{2}\s+\d{5}\b|street|ave|road|lane|court)/i.test(latestText || '');
+  const pick = (category, fallback) => templates.find((t) => t.category === category)?.content ?? fallback;
 
+  const hasAsin = /\bb0[a-z0-9]{8}\b/i.test(all);
+  const hasAddress = /(shipping|address|zip|postal|\b[A-Z]{2}\s+\d{5}\b|street|ave|avenue|road|lane|court|cir\b)/i.test(all);
+
+  // The creator already gave everything needed earlier in the thread.
   if (hasAsin && hasAddress) {
     return {
-      rule: 'asin + address received -> sample confirmation',
+      rule: 'thread already has ASIN + address -> confirm sample sent',
       category: 'sample_confirmation',
-      body: pick(
-        'sample_confirmation',
-        'Thank you! Everything I need is here, so the sample is on its way. Looking forward to your content!',
-      ),
+      body: pick('sample_confirmation', 'Sample sent! Looking forward.'),
     };
   }
 
-  if (/sample|review|product|try/.test(text)) {
+  if (/sample|review|product|try/.test(last)) {
     return {
       rule: 'creator asked for a sample -> ask for ASIN + address',
       category: 'address_request',
@@ -83,7 +80,7 @@ function decideReply(latestText, templates) {
     };
   }
 
-  if (/thank/.test(text)) {
+  if (/thank/.test(last)) {
     return {
       rule: 'courtesy message -> short acknowledgement',
       category: 'initial_response',
@@ -94,10 +91,7 @@ function decideReply(latestText, templates) {
   return {
     rule: 'unclassified -> manual review template',
     category: 'manual_review',
-    body: pick(
-      'manual_review',
-      'Thanks for your message! A team member will review this and get back to you shortly.',
-    ),
+    body: pick('manual_review', 'Thanks for your message! A team member will review this and get back to you shortly.'),
   };
 }
 
@@ -112,10 +106,27 @@ const page = context.pages().find((p) => p.url().includes('advertising.amazon.co
 const report = { templates: templates.length, opened: [] };
 
 const button = page.getByRole('button', { name: /message/i }).first();
-if (await button.count()) {
-  await humanClick(page, button);
-  await sleep(rand(2000, 3000));
+
+async function ensureList() {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if ((await page.locator('[data-testid="CHANNEL-SCROLL-CONTAINER"] > div').count()) > 2) return true;
+
+    const back = page.locator('[data-testid="storm-ui-icon-arrow-left"]').first();
+    if (await back.count().catch(() => 0)) {
+      await humanClick(page, back);
+      await sleep(rand(1200, 1800));
+    }
+
+    if (await button.count().catch(() => 0)) {
+      await humanClick(page, button);
+      await sleep(rand(2000, 2800));
+    }
+  }
+
+  return (await page.locator('[data-testid="CHANNEL-SCROLL-CONTAINER"] > div').count()) > 2;
 }
+
+await ensureList();
 
 const rows = page.locator('[data-testid="CHANNEL-SCROLL-CONTAINER"] > div');
 const total = await rows.count();
@@ -170,10 +181,16 @@ for (const index of [...picks]) {
     if (atTop) break;
   }
 
-  const cleaned = bodies.map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const escape = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const namePrefix = meta.name ? new RegExp(`^${escape(meta.name)}\\s+\\d{1,2}:\\d{2}\\s*(?:AM|PM)?\\s*`, 'i') : null;
+
+  const cleaned = bodies
+    .map((t) => t.replace(/\s+/g, ' ').trim())
+    .map((t) => (namePrefix ? t.replace(namePrefix, '') : t).trim())
+    .filter(Boolean);
 
   const latest = cleaned.slice(-1)[0] ?? '';
-  const decision = decideReply(latest, templates);
+  const decision = decideReply({ threadText: cleaned.join(' '), lastMessage: latest }, templates);
 
   const composer = page.locator('textarea').first();
   let typed = false;
