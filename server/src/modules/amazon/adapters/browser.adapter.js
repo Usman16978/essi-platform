@@ -16,7 +16,7 @@ import {
   sellerCentralUrl,
 } from '../browser/selectors.js';
 import { captureDebugArtifacts, hasSessionState, withPage } from '../browser/session.js';
-import { withLivePage } from '../browser/live.js';
+import { withLivePage, hasLiveBrowser } from '../browser/live.js';
 import { getInboxRuntimeConfig } from '../browser/runtime-config.js';
 
 /**
@@ -167,23 +167,18 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
     const marketplace = this.marketplace;
 
     if (this.isAdsConsole) {
-      try {
-        return await withLivePage(marketplace, async (page) => {
-          const url =
-            getInboxRuntimeConfig().creatorConnectionsUrl || config.browser.creatorConnectionsUrl;
-          await page.goto(url, { waitUntil: 'domcontentloaded' });
-          await page.waitForTimeout(2500);
-          await this.assertAdsSignedIn(page);
-
-          return {
+      const alive = await hasLiveBrowser();
+      return alive
+        ? {
             ok: true,
             latencyMs: Date.now() - started,
-            detail: 'Creator Connections (Ads console) is reachable in the signed-in browser.',
+            detail: 'Sign-in browser is open; Creator Connections is read from that window.',
+          }
+        : {
+            ok: false,
+            latencyMs: Date.now() - started,
+            detail: 'No sign-in browser is open. Press "Open browser" in Settings → Amazon account.',
           };
-        });
-      } catch (error) {
-        return { ok: false, latencyMs: Date.now() - started, detail: error.message };
-      }
     }
 
     if (!(await hasSessionState(marketplace))) {

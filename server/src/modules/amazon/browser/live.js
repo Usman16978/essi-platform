@@ -17,26 +17,15 @@ export async function withLivePage(marketplace, task) {
   const market = String(marketplace ?? config.amazon.marketplace).toUpperCase();
   const { chromium } = await loadPlaywright();
 
-  let browser = null;
-
-  if (await isDebugEndpointAlive()) {
-    browser = await chromium.connectOverCDP(debugEndpoint());
-  } else {
-    const target =
-      getInboxRuntimeConfig().creatorConnectionsUrl ||
-      config.browser.creatorConnectionsUrl ||
-      sellerCentralUrl('/', market);
-
-    const ready = await ensureChromeWindow(target);
-    if (ready) {
-      browser = await chromium.connectOverCDP(debugEndpoint());
-    } else {
-      throw new Error(
-        'The sign-in browser is not running. Open Settings → Amazon account → Open browser once.',
-      );
-    }
+  // Never spawn from here: only the explicit "Open browser" action may create a
+  // window. Background checks must reuse the window that is already open.
+  if (!(await isDebugEndpointAlive())) {
+    throw new Error(
+      'No sign-in browser is open. Press "Open browser" in Settings → Amazon account first.',
+    );
   }
 
+  const browser = await chromium.connectOverCDP(debugEndpoint());
   const context = browser.contexts()[0] ?? (await browser.newContext({ viewport: null, locale: 'en-US' }));
   const page = await context.newPage();
 
