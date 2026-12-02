@@ -149,11 +149,30 @@ for (const index of [...picks]) {
     continue;
   }
 
-  const bodies = (await page.locator('[data-testid="CHAT-MESSAGE"]').allInnerTexts().catch(() => []))
-    .map((t) => t.replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
+  // Read the WHOLE thread: scroll up in steps so older bubbles are included.
+  let bodies = await page.locator('[data-testid="CHAT-MESSAGE"]').allInnerTexts().catch(() => []);
+  for (let step = 0; step < 8; step += 1) {
+    const atTop = await page
+      .evaluate(() => {
+        const nodes = document.querySelectorAll('[data-testid="CHAT-MESSAGE"]');
+        if (!nodes.length) return true;
+        let el = nodes[0].parentElement;
+        while (el && el !== document.body && !(el.scrollHeight > el.clientHeight + 20)) el = el.parentElement;
+        if (!el || el === document.body) return true;
+        const before = el.scrollTop;
+        el.scrollTop = Math.max(0, before - el.clientHeight);
+        return el.scrollTop === 0 && before === 0;
+      })
+      .catch(() => true);
+    await sleep(550);
+    const next = await page.locator('[data-testid="CHAT-MESSAGE"]').allInnerTexts().catch(() => []);
+    if (next.length > bodies.length) bodies = next;
+    if (atTop) break;
+  }
 
-  const latest = bodies.slice(-1)[0] ?? '';
+  const cleaned = bodies.map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean);
+
+  const latest = cleaned.slice(-1)[0] ?? '';
   const decision = decideReply(latest, templates);
 
   const composer = page.locator('textarea').first();

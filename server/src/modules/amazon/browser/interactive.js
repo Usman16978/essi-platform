@@ -244,11 +244,26 @@ export async function saveInteractiveSession(marketplace) {
   }
 }
 
-/** Applies freshly imported cookies to the already-open window, if any. */
+/**
+ * Applies imported cookies to the open window - but never over a working
+ * session. Overwriting live cookies with an older export is what silently
+ * invalidated the Amazon Ads login before.
+ */
 export async function applyCookiesToInteractive(cookies) {
   if (!session || !cookies?.length) return false;
 
   try {
+    const url = session.page.url();
+    const body = (await session.page.locator('body').innerText().catch(() => '')).slice(0, 400);
+    const alreadySignedIn =
+      /advertising\.amazon\.com|sellercentral\.amazon\.com/.test(url) &&
+      !/sign in with the email|amazon sign-in|access required/i.test(body);
+
+    if (alreadySignedIn) {
+      logger.info('Live window is already signed in; imported cookies were not applied');
+      return false;
+    }
+
     await session.context.addCookies(cookies);
     await session.page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
     return true;

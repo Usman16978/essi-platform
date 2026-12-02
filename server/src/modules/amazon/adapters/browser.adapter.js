@@ -258,6 +258,46 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
     return (await container.count()) > 0;
   }
 
+  /**
+   * Reads a whole thread, not just the visible part: scrolls the message list to
+   * the top in steps so older bubbles (address, links) are included too.
+   */
+  async readThreadMessages(page) {
+    const collect = () =>
+      page
+        .locator('[data-testid="CHAT-MESSAGE"]')
+        .allInnerTexts()
+        .catch(() => []);
+
+    let messages = await collect();
+
+    for (let step = 0; step < 10; step += 1) {
+      const atTop = await page
+        .evaluate(() => {
+          const nodes = document.querySelectorAll('[data-testid="CHAT-MESSAGE"]');
+          if (!nodes.length) return true;
+
+          let el = nodes[0].parentElement;
+          while (el && el !== document.body && !(el.scrollHeight > el.clientHeight + 20)) {
+            el = el.parentElement;
+          }
+          if (!el || el === document.body) return true;
+
+          const before = el.scrollTop;
+          el.scrollTop = Math.max(0, before - el.clientHeight);
+          return el.scrollTop === 0 && before === 0;
+        })
+        .catch(() => true);
+
+      await page.waitForTimeout(550);
+      const next = await collect();
+      if (next.length > messages.length) messages = next;
+      if (atTop) break;
+    }
+
+    return messages;
+  }
+
   /** Reads the Ads-console Messages drawer (read-only). */
   async readAdsMessages(page, limit) {
     const inboxUrl =
@@ -337,10 +377,7 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
 
         await this.assertAdsSignedIn(page);
 
-        const bubbles = await page
-          .locator('[data-testid="CHAT-MESSAGE"]')
-          .allInnerTexts()
-          .catch(() => []);
+        const bubbles = await this.readThreadMessages(page);
 
         const seen = new Set();
         for (const raw of bubbles) {
