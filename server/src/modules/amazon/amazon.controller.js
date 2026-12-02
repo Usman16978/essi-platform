@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { asyncHandler } from '../../utils/asyncHandler.js';
+import { runAutomationPass } from '../automation/automation.service.js';
 import { ADAPTER_MODES, MARKETPLACES } from '../../domain/constants.js';
 import {
   clearBrowserSession,
@@ -55,7 +56,17 @@ export const disconnect = asyncHandler(async (req, res) => {
 
 export const sync = asyncHandler(async (req, res) => {
   const result = await syncConnection(req);
-  res.json({ data: result });
+
+  // Right after new messages land, prepare their reply drafts so the dashboard
+  // opens with something to review. Drafting never approves or sends.
+  let drafting = null;
+  try {
+    drafting = await runAutomationPass({ trigger: 'manual' });
+  } catch {
+    drafting = null;
+  }
+
+  res.json({ data: { ...result, drafting } });
 });
 
 export const products = asyncHandler(async (req, res) => {

@@ -128,9 +128,10 @@ export async function startInteractiveSession(marketplace = config.amazon.market
   }
 
   if (!browser) {
-    // Fallback for machines without a Chrome installation.
-    const fallback = await launchChromium({ headless: false, extraArgs: ['--start-maximized'] });
-    browser = fallback.browser;
+    throw ApiError.conflict(
+      'The sign-in window could not start. Close every Chrome window first (the bot reuses your Chrome profile so your Amazon login is already there), then press "Open browser" again.',
+      { code: 'CHROME_NOT_STARTED' },
+    );
   }
 
   const context = browser.contexts()[0] ?? (await browser.newContext({ viewport: null, locale: 'en-US' }));

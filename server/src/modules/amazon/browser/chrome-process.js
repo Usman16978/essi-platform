@@ -43,6 +43,10 @@ export async function findChromeExecutable() {
 }
 
 export function chromeProfileDir() {
+  // Optional: reuse the user's own Chrome profile so an existing Amazon login is
+  // already there (Chrome must not be running while the bot uses it).
+  const custom = process.env.CHROME_USER_DATA_DIR;
+  if (custom) return custom;
   return path.join(config.repoRoot, 'data', 'chrome-profile');
 }
 
@@ -70,6 +74,10 @@ export async function spawnChromeWindow(url) {
     '--excludeSwitches=enable-automation',
     url,
   ];
+
+  if (process.env.CHROME_PROFILE_NAME) {
+    args.splice(2, 0, `--profile-directory=${process.env.CHROME_PROFILE_NAME}`);
+  }
 
   const child = spawn(executable, args, { detached: true, stdio: 'ignore' });
   child.unref();
