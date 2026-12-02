@@ -276,13 +276,14 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
 
     const rows = page.locator('[data-testid="CHANNEL-SCROLL-CONTAINER"] > div');
     const total = await rows.count();
-    const messages = [];
-    // Opening every conversation is slow, so a sync reads the newest batch only.
-    const batch = Math.min(total, limit, 12);
 
-    for (let index = 0; index < batch; index += 1) {
-      const row = rows.nth(index);
-      const meta = await row
+    // Read the list once, then only open what is worth opening: unread threads
+    // first, newest first. Hammering every conversation is what made Amazon show
+    // "Something went wrong" after four or five clicks.
+    const list = [];
+    for (let index = 0; index < total; index += 1) {
+      const meta = await rows
+        .nth(index)
         .evaluate((node) => {
           const img = node.querySelector('img[data-testid="creator-avatar-icon"]');
           const paragraphs = node.querySelectorAll('p');
@@ -294,46 +295,94 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
         })
         .catch(() => null);
 
-      if (!meta?.name) continue;
+      if (meta?.name) list.push(meta);
+    }
 
-      await row.click({ timeout: 8000 }).catch(() => {});
-      await page.waitForTimeout(1800);
+    const targets = [
+      ...list.filter((row) => row.unread),
+      ...list.filter((row) => !row.unread),
+    ].slice(0, Math.min(limit, 8));
 
-      const bubbles = await page
-        .locator('[data-testid="CHAT-MESSAGE"]')
-        .allInnerTexts()
-        .catch(() => []);
+    const messages = [];
+    const brand = (getInboxRuntimeConfig().brandName || config.amazon.brandName || '').trim();
+    const escape = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-      const seen = new Set();
-      const escape = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const prefix = new RegExp(`^${escape(meta.name)}\\s+\\d{1,2}:\\d{2}\\s*(?:AM|PM)?\\s*`, 'i');
+    for (const target of targets) {
+      const prefix = new RegExp(`^${escape(target.name)}\\s+\\d{1,2}:\\d{2}\\s*(?:AM|PM)?\\s*`, 'i');
 
-      for (const raw of bubbles) {
-        let text = String(raw).replace(/\s+/g, ' ').trim();
-        text = text.replace(prefix, '').trim();
-        if (!text || text.length < 2 || seen.has(text)) continue;
-        seen.add(text);
+      try {
+        // Human-ish pacing between conversations.
+        await page.waitForTimeout(2500 + Math.round(Math.random() * 2500));
 
-        const brand = (getInboxRuntimeConfig().brandName || config.amazon.brandName || '').trim();
-        const outbound = brand ? new RegExp(`^${brand}\\b`, 'i').test(text) : false;
+        const row = page
+          .locator('[data-testid="CHANNEL-SCROLL-CONTAINER"] > div')
+          .filter({ hasText: target.name })
+          .first();
 
-        messages.push({
-          threadId: fingerprint('ads-thread', meta.name),
-          threadUrl: inboxUrl,
-          creatorName: meta.name,
-          creatorHandle: fingerprint('ads-handle', meta.name),
-          externalId: fingerprint('ads-msg', meta.name, text.slice(0, 160)),
-          body: text,
-          direction: outbound ? 'outbound' : 'inbound',
-          occurredAt: parseOccurredAt(meta.time),
-          unread: meta.unread,
+        if (!(await row.count())) continue;
+        await row.click({ timeout: 8000 });
+        await page.waitForTimeout(2500);
+
+        const bodyText = (await page.locator('body').innerText().catch(() => '')).slice(0, 900);
+        if (/something went wrong/i.test(bodyText)) {
+          logger.warn('Ads console returned an error for a conversation; cooling down', {
+            creator: target.name,
+          });
+          await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+          await page.waitForTimeout(12_000);
+          await this.openAdsDrawer(page);
+          continue;
+        }
+
+        await this.assertAdsSignedIn(page);
+
+        const bubbles = await page
+          .locator('[data-testid="CHAT-MESSAGE"]')
+          .allInnerTexts()
+          .catch(() => []);
+
+        const seen = new Set();
+        for (const raw of bubbles) {
+          let text = String(raw).replace(/\s+/g, ' ').trim();
+          text = text.replace(prefix, '').trim();
+          if (!text || text.length < 2 || seen.has(text)) continue;
+          seen.add(text);
+
+          const outbound = brand ? new RegExp(`^${escape(brand)}\\b`, 'i').test(text) : false;
+
+          messages.push({
+            threadId: fingerprint('ads-thread', target.name),
+            threadUrl: inboxUrl,
+            creatorName: target.name,
+            creatorHandle: fingerprint('ads-handle', target.name),
+            externalId: fingerprint('ads-msg', target.name, text.slice(0, 160)),
+            body: text,
+            direction: outbound ? 'outbound' : 'inbound',
+            occurredAt: parseOccurredAt(target.time),
+            unread: target.unread,
+          });
+        }
+      } catch (error) {
+        if (error.code === 'SESSION_EXPIRED') {
+          // Keep whatever was already read instead of discarding a whole sync.
+          if (messages.length) {
+            logger.warn('Session expired mid-sync; returning the messages read so far', {
+              collected: messages.length,
+            });
+            break;
+          }
+          throw error;
+        }
+        logger.warn('A Creator Connections conversation could not be read', {
+          creator: target.name,
+          error: error.message,
         });
-      }
-
-      const back = page.locator('[data-testid="storm-ui-icon-arrow-left"]').first();
-      if (await back.count()) {
-        await back.click({ timeout: 5000 }).catch(() => {});
-        await page.waitForTimeout(1200);
+      } finally {
+        const back = page.locator('[data-testid="storm-ui-icon-arrow-left"]').first();
+        if (await back.count().catch(() => 0)) {
+          await back.click({ timeout: 5_000 }).catch(() => {});
+          await page.waitForTimeout(1500);
+        }
       }
     }
 
