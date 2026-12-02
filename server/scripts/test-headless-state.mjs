@@ -1,0 +1,14 @@
+import { chromium } from 'playwright';
+import { readSessionState } from '../src/modules/amazon/browser/session.js';
+const state = await readSessionState('US');
+const b = await chromium.launch({ headless: true, channel: 'chrome', args: ['--no-sandbox'] });
+const ctx = await b.newContext({ storageState: state, locale: 'en-US' });
+const p = await ctx.newPage();
+await p.goto('https://advertising.amazon.com/bi/brand/16449270/requests', { waitUntil: 'domcontentloaded' }).catch(()=>{});
+await p.waitForTimeout(5000);
+const body = (await p.locator('body').innerText().catch(()=>'')).replace(/\s+/g,' ');
+console.log('url:', p.url().slice(0,90));
+console.log('signin:', /sign in with the email/i.test(body));
+console.log('campaigns:', /Campaign name|Affiliate\+ campaigns/i.test(body));
+console.log('body:', body.slice(0,150));
+await b.close();

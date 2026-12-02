@@ -158,6 +158,26 @@ export async function startInteractiveSession(marketplace = config.amazon.market
 
   session = { browser, context, page, marketplace: market, startedAt: new Date(), persistent };
 
+  // Keep the page looking like a normal browser session and never let an
+  // Amazon hiccup lose the stored cookies: state is flushed every minute.
+  await context
+    .addInitScript(() => {
+      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+      Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
+    })
+    .catch(() => {});
+
+  const persistTimer = setInterval(async () => {
+    try {
+      const state = await context.storageState();
+      await writeSessionState(market, state);
+    } catch {
+      // Session may be mid-navigation; the next tick will retry.
+    }
+  }, 60_000);
+  persistTimer.unref?.();
+  session.persistTimer = persistTimer;
+
   // Only a Playwright-owned browser emits 'disconnected'; a CDP browser may stay
   // alive after the API restarts, which is exactly what we want.
   browser.on('disconnected', () => {
@@ -238,7 +258,10 @@ export async function applyCookiesToInteractive(cookies) {
   }
 }
 
-export async function closeInteractiveSession() {  if (!session) return { closed: false };
+export async function closeInteractiveSession() {
+  if (!session) return { closed: false };
+
+  if (session.persistTimer) clearInterval(session.persistTimer);
 
   // Closing the CDP-attached browser shuts the window the seller asked to close.
   await session.browser.close().catch(() => {});
@@ -255,7 +278,7 @@ export async function verifyState(state, marketplace) {
 
   const launchOptions = {
     headless: true,
-    args: ['--excludeSwitches=enable-automation', '--disable-infobars', '--no-sandbox'],
+    args: ['--excludeSwitches=enable-automation', '--no-sandbox'],
   };
   if (config.browser.channel) launchOptions.channel = config.browser.channel;
 

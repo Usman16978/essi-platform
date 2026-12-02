@@ -16,6 +16,7 @@ import {
   sellerCentralUrl,
 } from '../browser/selectors.js';
 import { captureDebugArtifacts, hasSessionState, withPage } from '../browser/session.js';
+import { withLivePage } from '../browser/live.js';
 import { getInboxRuntimeConfig } from '../browser/runtime-config.js';
 
 /**
@@ -75,6 +76,13 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
 
   get marketplace() {
     return config.browser.marketplace;
+  }
+
+  /** True when the configured inbox lives on the Amazon Ads console. */
+  get isAdsConsole() {
+    const url =
+      getInboxRuntimeConfig().creatorConnectionsUrl || config.browser.creatorConnectionsUrl || '';
+    return /advertising\.amazon\.com/i.test(url);
   }
 
   /** Throws when the stored session is missing or has been signed out. */
@@ -154,8 +162,29 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
     return resolved;
   }
 
-  async healthCheck() {    const started = Date.now();
+  async healthCheck() {
+    const started = Date.now();
     const marketplace = this.marketplace;
+
+    if (this.isAdsConsole) {
+      try {
+        return await withLivePage(marketplace, async (page) => {
+          const url =
+            getInboxRuntimeConfig().creatorConnectionsUrl || config.browser.creatorConnectionsUrl;
+          await page.goto(url, { waitUntil: 'domcontentloaded' });
+          await page.waitForTimeout(2500);
+          await this.assertAdsSignedIn(page);
+
+          return {
+            ok: true,
+            latencyMs: Date.now() - started,
+            detail: 'Creator Connections (Ads console) is reachable in the signed-in browser.',
+          };
+        });
+      } catch (error) {
+        return { ok: false, latencyMs: Date.now() - started, detail: error.message };
+      }
+    }
 
     if (!(await hasSessionState(marketplace))) {
       return {
@@ -203,13 +232,130 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
    * Reads the Creator Connections inbox and returns a flat list of messages.
    * The caller (ingest service) groups them by `threadId`.
    */
+  /* ------------------------------------------------ Amazon Ads console flow */
+
+  async assertAdsSignedIn(page) {
+    const title = await page.title().catch(() => '');
+    const body = (await page.locator('body').innerText().catch(() => '')).slice(0, 800);
+
+    if (
+      /amazon sign-in/i.test(title) ||
+      /sign in with the email you use for amazon ads/i.test(body) ||
+      page.url().includes('/ap/signin')
+    ) {
+      throw new ApiError(
+        401,
+        'The Amazon Ads session expired. Open Settings → Amazon account and sign in again.',
+        { code: 'SESSION_EXPIRED' },
+      );
+    }
+  }
+
+  async openAdsDrawer(page) {
+    const container = page.locator('[data-testid="CHANNEL-SCROLL-CONTAINER"]');
+    if (await container.count()) return true;
+
+    const button = page.getByRole('button', { name: /message/i }).first();
+    if (!(await button.count())) return false;
+
+    await button.click({ timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(3500);
+    return (await container.count()) > 0;
+  }
+
+  /** Reads the Ads-console Messages drawer (read-only). */
+  async readAdsMessages(page, limit) {
+    const inboxUrl =
+      getInboxRuntimeConfig().creatorConnectionsUrl || config.browser.creatorConnectionsUrl;
+
+    await page.goto(inboxUrl, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(3000);
+    await this.assertAdsSignedIn(page);
+
+    if (!(await this.openAdsDrawer(page))) {
+      await captureDebugArtifacts(page, 'ads-drawer-missing');
+      throw new ApiError(502, 'The Messages drawer did not open on the Ads console.', {
+        code: 'SELECTOR_MISMATCH',
+      });
+    }
+
+    const rows = page.locator('[data-testid="CHANNEL-SCROLL-CONTAINER"] > div');
+    const total = await rows.count();
+    const messages = [];
+    // Opening every conversation is slow, so a sync reads the newest batch only.
+    const batch = Math.min(total, limit, 12);
+
+    for (let index = 0; index < batch; index += 1) {
+      const row = rows.nth(index);
+      const meta = await row
+        .evaluate((node) => {
+          const img = node.querySelector('img[data-testid="creator-avatar-icon"]');
+          const paragraphs = node.querySelectorAll('p');
+          return {
+            name: img?.getAttribute('alt') ?? paragraphs[0]?.textContent?.trim() ?? '',
+            time: paragraphs[1]?.textContent?.trim() ?? '',
+            unread: Boolean(node.querySelector('span[aria-label="Unread message"]')),
+          };
+        })
+        .catch(() => null);
+
+      if (!meta?.name) continue;
+
+      await row.click({ timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(1800);
+
+      const bubbles = await page
+        .locator('[data-testid="CHAT-MESSAGE"]')
+        .allInnerTexts()
+        .catch(() => []);
+
+      const seen = new Set();
+      const escape = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const prefix = new RegExp(`^${escape(meta.name)}\\s+\\d{1,2}:\\d{2}\\s*(?:AM|PM)?\\s*`, 'i');
+
+      for (const raw of bubbles) {
+        let text = String(raw).replace(/\s+/g, ' ').trim();
+        text = text.replace(prefix, '').trim();
+        if (!text || text.length < 2 || seen.has(text)) continue;
+        seen.add(text);
+
+        const brand = (getInboxRuntimeConfig().brandName || config.amazon.brandName || '').trim();
+        const outbound = brand ? new RegExp(`^${brand}\\b`, 'i').test(text) : false;
+
+        messages.push({
+          threadId: fingerprint('ads-thread', meta.name),
+          threadUrl: inboxUrl,
+          creatorName: meta.name,
+          creatorHandle: fingerprint('ads-handle', meta.name),
+          externalId: fingerprint('ads-msg', meta.name, text.slice(0, 160)),
+          body: text,
+          direction: outbound ? 'outbound' : 'inbound',
+          occurredAt: parseOccurredAt(meta.time),
+          unread: meta.unread,
+        });
+      }
+
+      const back = page.locator('[data-testid="storm-ui-icon-arrow-left"]').first();
+      if (await back.count()) {
+        await back.click({ timeout: 5000 }).catch(() => {});
+        await page.waitForTimeout(1200);
+      }
+    }
+
+    return messages;
+  }
+
   async fetchMessages({ limit = MESSAGE_LIMIT } = {}) {
     const marketplace = this.marketplace;
 
     if (!(await hasSessionState(marketplace))) {
-      throw new ApiError(401, 'Seller Central is not connected yet. Open the browser from the Amazon page and sign in once.', {
+      throw new ApiError(401, 'Amazon is not connected yet. Open Settings → Amazon account and sign in once.', {
         code: 'SESSION_EXPIRED',
       });
+    }
+
+    if (this.isAdsConsole) {
+      return withLivePage(marketplace, (page) => this.readAdsMessages(page, limit));
     }
 
     return withPage(marketplace, async (page) => {
@@ -346,6 +492,8 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
       );
     }
 
+    if (this.isAdsConsole) return this.sendAdsMessage({ creatorName, body });
+
     return withPage(marketplace, async (page) => {
       const target = threadUrl ?? config.browser.creatorConnectionsUrl ?? creatorConnectionsUrl(marketplace);
 
@@ -468,6 +616,72 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
    * the caller is told to place it manually instead of silently pretending it
    * worked.
    */
+  /** Sends an approved reply through the Ads-console Messages drawer. */
+  async sendAdsMessage({ creatorName, body }) {
+    if (!creatorName) {
+      throw ApiError.badRequest('A creator name is required to open the conversation.');
+    }
+
+    return withLivePage(this.marketplace, async (page) => {
+      const inboxUrl =
+        getInboxRuntimeConfig().creatorConnectionsUrl || config.browser.creatorConnectionsUrl;
+
+      await page.goto(inboxUrl, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(4000);
+      await this.assertAdsSignedIn(page);
+
+      if (!(await this.openAdsDrawer(page))) {
+        await captureDebugArtifacts(page, 'ads-send-no-drawer');
+        throw new ApiError(502, 'The Messages drawer did not open.', { code: 'SELECTOR_MISMATCH' });
+      }
+
+      const row = page
+        .locator('[data-testid="CHANNEL-SCROLL-CONTAINER"] > div')
+        .filter({ hasText: creatorName })
+        .first();
+
+      if (!(await row.count())) {
+        throw ApiError.notFound(`No conversation with ${creatorName} was found in the drawer.`);
+      }
+
+      await row.click({ timeout: 8000 });
+      await page.waitForTimeout(2500);
+
+      const composer = page.locator('textarea').first();
+      if (!(await composer.count())) {
+        await captureDebugArtifacts(page, 'ads-send-no-composer');
+        throw new ApiError(502, 'The reply box was not found.', { code: 'SELECTOR_MISMATCH' });
+      }
+
+      await composer.click();
+      await composer.fill(body);
+      await page.waitForTimeout(500);
+
+      const send = page.getByRole('button', { name: /^\s*send\s*$/i }).first();
+      if (!(await send.count())) {
+        await captureDebugArtifacts(page, 'ads-send-no-button');
+        throw new ApiError(502, 'The send button was not found.', { code: 'SELECTOR_MISMATCH' });
+      }
+
+      await send.click();
+      await page.waitForTimeout(2500);
+
+      const threadText = (await page.locator('[data-testid="CHAT-MESSAGE"]').allInnerTexts().catch(() => [])).join(' ');
+      if (!threadText.includes(body.slice(0, 25))) {
+        await captureDebugArtifacts(page, 'ads-send-unverified');
+        throw new ApiError(502, 'The reply was typed but could not be verified in the conversation.', {
+          code: 'SEND_UNVERIFIED',
+        });
+      }
+
+      return {
+        externalId: fingerprint('ads-out', creatorName, body, Date.now()),
+        deliveredAt: new Date(),
+        detail: `Delivered to ${creatorName} through Creator Connections messages.`,
+      };
+    });
+  }
+
   async placeSampleOrder({ asin, quantity = 1, shippingAddress }) {
     if (!this.supportsLiveOrders) {
       throw new ApiError(

@@ -103,7 +103,7 @@ export function runExclusive(task) {
  */
 export async function launchChromium({ headless = config.browser.headless, extraArgs = [] } = {}) {
   const { chromium } = await loadPlaywright();
-  const baseArgs = ['--excludeSwitches=enable-automation', '--disable-infobars', '--no-sandbox', ...extraArgs];
+  const baseArgs = ['--excludeSwitches=enable-automation', '--no-sandbox', ...extraArgs];
   const preferred = config.browser.channel || 'chrome';
 
   const attempt = async (channel) => {
@@ -156,6 +156,13 @@ async function getContext(marketplace) {
 
   context.setDefaultTimeout(config.browser.timeoutMs);
   context.setDefaultNavigationTimeout(config.browser.timeoutMs);
+
+  // Hide the automation marker so Amazon sees a normal Chrome session.
+  await context
+    .addInitScript(() => {
+      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    })
+    .catch(() => {});
 
   runtime.contexts.set(key, context);
   return context;
