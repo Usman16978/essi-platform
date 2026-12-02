@@ -69,4 +69,3 @@ console.log('\nCreator Connections links in navigation:', ccLinks.length);
 ccLinks.forEach((l) => console.log(' ', l));
 
 await page.close().catch(() => {});
-await browser.close().catch(() => {});

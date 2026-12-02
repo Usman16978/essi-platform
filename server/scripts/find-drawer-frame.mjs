@@ -28,5 +28,3 @@ const shadowInfo = await page.evaluate(() => {
   return found.slice(0, 10);
 });
 console.log('shadow roots with drawer text:', shadowInfo);
-
-await browser.close().catch(() => {});

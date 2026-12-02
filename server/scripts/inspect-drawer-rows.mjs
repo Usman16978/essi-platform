@@ -56,5 +56,5 @@ await fs.writeFile('server/data/browser-debug/drawer-rows.html', info.holderHtml
 await page.screenshot({ path: 'server/data/browser-debug/drawer-open.png' }).catch(() => {});
 
 // Detach WITHOUT closing the user's browser.
-await browser.close().catch(() => {});
+
 console.log('\n(connected over CDP; browser may close on detach — will reopen if needed)');

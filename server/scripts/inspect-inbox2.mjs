@@ -38,4 +38,3 @@ await fs.mkdir('data/browser-debug', { recursive: true });
 await page.screenshot({ path: 'data/browser-debug/inbox-v3.png', fullPage: false }).catch(() => {});
 
 await page.close().catch(() => {});
-await browser.close().catch(() => {});

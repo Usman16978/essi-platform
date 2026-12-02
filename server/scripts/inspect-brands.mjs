@@ -27,4 +27,3 @@ await page.screenshot({ path: 'data/browser-debug/brands-cc.png', fullPage: fals
 await fs.writeFile('data/browser-debug/brands-cc.html', await page.content(), 'utf8').catch(() => {});
 
 await page.close().catch(() => {});
-await browser.close().catch(() => {});

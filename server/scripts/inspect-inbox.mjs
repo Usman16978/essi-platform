@@ -40,5 +40,3 @@ await page.screenshot({ path: 'data/browser-debug/inbox.png', fullPage: false })
 
 console.log('\n--- html sample ---\n');
 console.log(report.htmlSample.slice(0, 3000));
-
-await browser.close().catch(() => {});

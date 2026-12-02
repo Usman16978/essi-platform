@@ -31,4 +31,3 @@ for (const url of candidates) {
 }
 
 await page.close().catch(() => {});
-await browser.close().catch(() => {});

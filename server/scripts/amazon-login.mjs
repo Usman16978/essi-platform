@@ -57,7 +57,7 @@ async function main() {
     console.error('');
     console.error('The page is still on the Amazon sign-in screen, so no session was saved.');
     console.error('Run the command again and finish the sign-in before pressing Enter.');
-    await browser.close();
+
     process.exitCode = 1;
     return;
   }
@@ -71,7 +71,6 @@ async function main() {
   console.log('Start the API with AMAZON_ADAPTER=browser to use it.');
   console.log('');
 
-  await browser.close();
 }
 
 main().catch(async (error) => {

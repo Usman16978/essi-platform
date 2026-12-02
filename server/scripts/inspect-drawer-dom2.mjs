@@ -32,4 +32,3 @@ console.log(result.html.slice(0, 2500));
 
 await fs.mkdir('server/data/browser-debug', { recursive: true }).catch(() => {});
 await fs.writeFile('server/data/browser-debug/drawer.html', result.html, 'utf8').catch(() => {});
-await browser.close().catch(() => {});

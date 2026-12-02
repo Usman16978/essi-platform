@@ -46,4 +46,3 @@ console.log('campaigns:', /Affiliate\+ campaigns|Campaign name|Create campaign/i
 console.log('sign-in page:', /sign in|amazon sign-in/i.test(page.url() + ' ' + body.slice(0, 200)));
 
 await page.screenshot({ path: 'data/browser-debug/cc-check.png', fullPage: false }).catch(() => {});
-await browser.close().catch(() => {});

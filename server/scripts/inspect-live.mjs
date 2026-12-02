@@ -36,5 +36,4 @@ console.log('\nsearch box present:', hasSearch > 0);
 
 await page.screenshot({ path: 'data/browser-debug/live-nav.png', fullPage: false }).catch(() => {});
 
-await browser.close().catch(() => {});
 console.log('\ndone');

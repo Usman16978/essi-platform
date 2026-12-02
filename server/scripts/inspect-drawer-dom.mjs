@@ -17,4 +17,3 @@ const html = await page.evaluate(() => {
 
 console.log(html);
 await fs.writeFile('server/data/browser-debug/drawer-snippet.html', html, 'utf8').catch(() => {});
-await browser.close().catch(() => {});

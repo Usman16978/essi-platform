@@ -20,4 +20,3 @@ const hasCampaigns = /Affiliate\+ campaigns|Campaign name/i.test(body);
 console.log('campaigns visible:', hasCampaigns);
 
 await page.close().catch(() => {});
-await browser.close().catch(() => {});

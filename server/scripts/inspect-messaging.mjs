@@ -37,4 +37,3 @@ await page.screenshot({ path: 'data/browser-debug/messaging.png', fullPage: fals
 await fs.writeFile('data/browser-debug/messaging.html', await page.content(), 'utf8').catch(() => {});
 
 await page.close().catch(() => {});
-await browser.close().catch(() => {});

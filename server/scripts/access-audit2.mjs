@@ -28,4 +28,3 @@ for (const [label, url] of targets) {
 }
 
 await page.close().catch(() => {});
-await browser.close().catch(() => {});

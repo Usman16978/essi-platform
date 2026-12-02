@@ -34,5 +34,3 @@ console.log('test ids:', info.testIds.join(', ').slice(0, 400));
 await fs.mkdir('data/browser-debug', { recursive: true });
 await page.screenshot({ path: 'data/browser-debug/messages-drawer.png', fullPage: false }).catch(() => {});
 await fs.writeFile('data/browser-debug/messages-drawer.html', await page.content(), 'utf8').catch(() => {});
-
-await browser.close().catch(() => {});

@@ -41,4 +41,3 @@ console.log('messages icon present:', await page.getByRole('button', { name: /me
 console.log('body sample:', body.slice(0, 300));
 
 await page.screenshot({ path: 'data/browser-debug/live-cc.png', fullPage: false }).catch(() => {});
-await browser.close().catch(() => {});

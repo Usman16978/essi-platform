@@ -259,8 +259,8 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
   }
 
   /**
-   * Reads a whole thread, not just the visible part: scrolls the message list to
-   * the top in steps so older bubbles (address, links) are included too.
+   * Reads a whole thread: the message pane has its own scrollbar, so the list is
+   * scrolled to the top before reading (older bubbles hold the address/links).
    */
   async readThreadMessages(page) {
     const collect = () =>
@@ -269,27 +269,38 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
         .allInnerTexts()
         .catch(() => []);
 
-    let messages = await collect();
+    // Wait until the thread actually rendered.
+    for (let wait = 0; wait < 10; wait += 1) {
+      if ((await page.locator('[data-testid="CHAT-MESSAGE"]').count().catch(() => 0)) > 0) break;
+      await page.waitForTimeout(500);
+    }
 
-    for (let step = 0; step < 10; step += 1) {
-      const atTop = await page
+    const scrollTop = () =>
+      page
         .evaluate(() => {
-          const nodes = document.querySelectorAll('[data-testid="CHAT-MESSAGE"]');
-          if (!nodes.length) return true;
-
-          let el = nodes[0].parentElement;
-          while (el && el !== document.body && !(el.scrollHeight > el.clientHeight + 20)) {
-            el = el.parentElement;
+          const wrapper = document.querySelector('[data-testid="MESSAGE_BODY_WRAPPER"]');
+          if (wrapper && wrapper.scrollHeight > wrapper.clientHeight) {
+            const before = wrapper.scrollTop;
+            wrapper.scrollTop = 0;
+            return before === 0;
           }
+
+          const node = document.querySelector('[data-testid="CHAT-MESSAGE"]');
+          let el = node?.parentElement;
+          while (el && el !== document.body && !(el.scrollHeight > el.clientHeight + 20)) el = el.parentElement;
           if (!el || el === document.body) return true;
 
           const before = el.scrollTop;
-          el.scrollTop = Math.max(0, before - el.clientHeight);
-          return el.scrollTop === 0 && before === 0;
+          el.scrollTop = 0;
+          return before === 0;
         })
         .catch(() => true);
 
-      await page.waitForTimeout(550);
+    let messages = await collect();
+
+    for (let step = 0; step < 12; step += 1) {
+      const atTop = await scrollTop();
+      await page.waitForTimeout(500);
       const next = await collect();
       if (next.length > messages.length) messages = next;
       if (atTop) break;

@@ -46,4 +46,3 @@ console.log('has campaigns table:', /Affiliate\+ campaigns|Campaign name|Create 
 console.log('looks signed out:', /sign in|sign-in|create account/i.test(page.url() + ' ' + body.slice(0, 300)));
 
 await page.screenshot({ path: 'data/browser-debug/ads-console.png', fullPage: false }).catch(() => {});
-await browser.close().catch(() => {});
