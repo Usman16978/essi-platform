@@ -278,10 +278,10 @@ export async function closeInteractiveSession() {
 
   if (session.persistTimer) clearInterval(session.persistTimer);
 
-  // Closing the CDP-attached browser shuts the window the seller asked to close.
-  await session.browser.close().catch(() => {});
+  // Detach only. Closing over CDP would shut the whole Chrome window and drop
+  // the Amazon Ads session cookie, so the window is left exactly as it is.
   session = null;
-  return { closed: true };
+  return { closed: true, detached: true };
 }
 
 /**

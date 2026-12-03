@@ -50,7 +50,7 @@ async function humanClick(page, locator) {
   await sleep(rand(400, 800));
 }
 
-/** Decides the reply from the WHOLE thread, not just the last bubble. */
+/** Decides the reply from the WHOLE thread (address, links, ASIN, intent). */
 function decideReply({ threadText, lastMessage }, templates) {
   const all = String(threadText || '');
   const last = String(lastMessage || '').toLowerCase();
@@ -58,33 +58,59 @@ function decideReply({ threadText, lastMessage }, templates) {
   const pick = (category, fallback) => templates.find((t) => t.category === category)?.content ?? fallback;
 
   const hasAsin = /\bb0[a-z0-9]{8}\b/i.test(all);
-  const hasAddress = /(shipping|address|zip|postal|\b[A-Z]{2}\s+\d{5}\b|street|ave|avenue|road|lane|court|cir\b)/i.test(all);
+  const hasAddress = /(shipping|address|zip|postal|\b[A-Z]{2}\s+\d{5}\b|street|avenue|\bave\b|road|\blane\b|court|\bcir\b)/i.test(all);
+  const hasStore = /(amazon\.com\/shop|storefront|tiktok\.com|instagram\.com|youtube\.com|link\.amazon)/i.test(all);
+  const isPromo = /[\u4e00-\u9fff]/.test(all) || /(marketing agency|promotion service|推广|seo service)/i.test(all);
 
-  // The creator already gave everything needed earlier in the thread.
+  if (isPromo) {
+    return {
+      rule: 'agency / promotional pitch -> manual review, no sample talk',
+      category: 'manual_review',
+      body: pick(
+        'manual_review',
+        'Thanks for reaching out. Our team will review your message and get back to you if it fits our current campaigns.',
+      ),
+    };
+  }
+
   if (hasAsin && hasAddress) {
     return {
-      rule: 'thread already has ASIN + address -> confirm sample sent',
+      rule: 'ASIN + shipping address already provided -> confirm sample',
       category: 'sample_confirmation',
       body: pick('sample_confirmation', 'Sample sent! Looking forward.'),
     };
   }
 
-  if (/sample|review|product|try/.test(last)) {
+  if (hasAsin && !hasAddress) {
     return {
-      rule: 'creator asked for a sample -> ask for ASIN + address',
+      rule: 'ASIN provided, address missing -> ask only for the address',
       category: 'address_request',
       body: pick(
         'address_request',
-        'Thanks for reaching out! Please share one product ASIN and your full shipping address so I can send the sample.',
+        'Thanks! I have the ASIN — please send your full shipping address and I will get the sample out to you.',
       ),
     };
   }
 
-  if (/thank/.test(last)) {
+  if (!hasAsin && hasAddress) {
     return {
-      rule: 'courtesy message -> short acknowledgement',
-      category: 'initial_response',
-      body: pick('initial_response', 'Thanks for the message! Happy to help — just let me know what you need.'),
+      rule: 'address provided, ASIN missing -> ask only for the ASIN',
+      category: 'address_request',
+      body: pick(
+        'address_request',
+        'Thanks! I have your address — please send the product ASIN you would like a sample of and I will take it from there.',
+      ),
+    };
+  }
+
+  if (hasStore || /sample|review|product|try/.test(last)) {
+    return {
+      rule: 'creator wants a sample -> ask for ASIN + address',
+      category: 'address_request',
+      body: pick(
+        'address_request',
+        'Thanks for reaching out! Please send one product ASIN and your full shipping address so I can send the sample.',
+      ),
     };
   }
 
@@ -131,7 +157,7 @@ await ensureList();
 const rows = page.locator('[data-testid="CHANNEL-SCROLL-CONTAINER"] > div');
 const total = await rows.count();
 const picks = new Set();
-const count = total > 1 && Math.random() < 0.5 ? 2 : 1;
+const count = 1;
 while (picks.size < Math.min(count, Math.min(total, 4))) picks.add(Math.floor(Math.random() * Math.min(total, 4)));
 report.picked = [...picks];
 
