@@ -35,6 +35,53 @@ async function shot(page, name) {
   return file;
 }
 
+/** Scrolls the message pane to the very top with the mouse wheel. */
+async function scrollThreadToTop(page) {
+  const info = await page
+    .evaluate(() => {
+      const node = document.querySelector('[data-testid="CHAT-MESSAGE"]');
+      if (!node) return null;
+
+      let el = node.parentElement;
+      while (el && el !== document.body) {
+        const style = window.getComputedStyle(el);
+        if (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 20) {
+          const rect = el.getBoundingClientRect();
+          return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, scrollTop: el.scrollTop };
+        }
+        el = el.parentElement;
+      }
+      return null;
+    })
+    .catch(() => null);
+
+  if (!info) return false;
+
+  await page.mouse.move(info.x, info.y, { steps: 10 });
+  for (let i = 0; i < 14; i += 1) {
+    const top = await page
+      .evaluate(() => {
+        const node = document.querySelector('[data-testid="CHAT-MESSAGE"]');
+        let el = node?.parentElement;
+        while (el && el !== document.body) {
+          const style = window.getComputedStyle(el);
+          if (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 20) {
+            return el.scrollTop;
+          }
+          el = el.parentElement;
+        }
+        return 0;
+      })
+      .catch(() => 0);
+
+    if (top === 0) return true;
+    await page.mouse.wheel(0, -700);
+    await sleep(rand(200, 380));
+  }
+
+  return true;
+}
+
 async function humanClick(page, locator) {
   const box = await locator.boundingBox();
   if (!box) throw new Error('no box');
@@ -85,21 +132,15 @@ function decideReply({ threadText, lastMessage }, templates) {
     return {
       rule: 'ASIN provided, address missing -> ask only for the address',
       category: 'address_request',
-      body: pick(
-        'address_request',
-        'Thanks! I have the ASIN — please send your full shipping address and I will get the sample out to you.',
-      ),
+      body: "Thanks! I have the ASIN — please send your full shipping address (street, city, state, ZIP) and I'll get the sample shipped out.",
     };
   }
 
   if (!hasAsin && hasAddress) {
     return {
-      rule: 'address provided, ASIN missing -> ask only for the ASIN',
+      rule: 'address already provided -> ask only for the ASIN',
       category: 'address_request',
-      body: pick(
-        'address_request',
-        'Thanks! I have your address — please send the product ASIN you would like a sample of and I will take it from there.',
-      ),
+      body: "Thanks! I have your shipping details — please send the ASIN of the product you'd like a sample of and I'll get it shipped out to you.",
     };
   }
 
@@ -157,8 +198,21 @@ await ensureList();
 const rows = page.locator('[data-testid="CHANNEL-SCROLL-CONTAINER"] > div');
 const total = await rows.count();
 const picks = new Set();
-const count = 1;
-while (picks.size < Math.min(count, Math.min(total, 4))) picks.add(Math.floor(Math.random() * Math.min(total, 4)));
+
+// Optional: target a specific creator by name (TARGET_CREATOR=Mila).
+const target = (process.env.TARGET_CREATOR || '').trim().toLowerCase();
+if (target) {
+  const names = await rows
+    .evaluateAll((nodes) =>
+      nodes.map((n) => n.querySelector('img[data-testid="creator-avatar-icon"]')?.getAttribute('alt') || ''),
+    )
+    .catch(() => []);
+
+  const index = names.findIndex((name) => String(name).toLowerCase().includes(target));
+  if (index >= 0) picks.add(index);
+}
+
+if (!picks.size) picks.add(Math.floor(Math.random() * Math.min(total, 4)));
 report.picked = [...picks];
 
 for (const index of [...picks]) {
@@ -186,34 +240,28 @@ for (const index of [...picks]) {
     continue;
   }
 
-  // Read the WHOLE thread: scroll up in steps so older bubbles are included.
-  let bodies = await page.locator('[data-testid="CHAT-MESSAGE"]').allInnerTexts().catch(() => []);
-  for (let step = 0; step < 8; step += 1) {
-    const atTop = await page
-      .evaluate(() => {
-        const nodes = document.querySelectorAll('[data-testid="CHAT-MESSAGE"]');
-        if (!nodes.length) return true;
-        let el = nodes[0].parentElement;
-        while (el && el !== document.body && !(el.scrollHeight > el.clientHeight + 20)) el = el.parentElement;
-        if (!el || el === document.body) return true;
-        const before = el.scrollTop;
-        el.scrollTop = Math.max(0, before - el.clientHeight);
-        return el.scrollTop === 0 && before === 0;
-      })
-      .catch(() => true);
-    await sleep(550);
-    const next = await page.locator('[data-testid="CHAT-MESSAGE"]').allInnerTexts().catch(() => []);
-    if (next.length > bodies.length) bodies = next;
-    if (atTop) break;
-  }
+  // Scroll the message pane to the very top (mouse wheel), then read every
+  // bubble via textContent so nothing is clipped.
+  await scrollThreadToTop(page);
+  await sleep(rand(400, 700));
+  const topShot = await shot(page, 'thread-top-' + String(meta.name || index));
 
+  const bodies = await page
+    .evaluate(() =>
+      Array.from(document.querySelectorAll('[data-testid="CHAT-MESSAGE"]')).map((n) => n.textContent || ''),
+    )
+    .catch(() => []);
   const escape = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const namePrefix = meta.name ? new RegExp(`^${escape(meta.name)}\\s+\\d{1,2}:\\d{2}\\s*(?:AM|PM)?\\s*`, 'i') : null;
 
-  const cleaned = bodies
-    .map((t) => t.replace(/\s+/g, ' ').trim())
-    .map((t) => (namePrefix ? t.replace(namePrefix, '') : t).trim())
-    .filter(Boolean);
+  const cleaned = [
+    ...new Set(
+      bodies
+        .map((t) => t.replace(/\s+/g, ' ').trim())
+        .map((t) => (namePrefix ? t.replace(namePrefix, '') : t).trim())
+        .filter(Boolean),
+    ),
+  ];
 
   const latest = cleaned.slice(-1)[0] ?? '';
   const decision = decideReply({ threadText: cleaned.join(' '), lastMessage: latest }, templates);
@@ -222,6 +270,10 @@ for (const index of [...picks]) {
   let typed = false;
   if (await composer.count()) {
     await humanClick(page, composer);
+    // Clear anything already in the box so the draft is not duplicated.
+    await page.keyboard.press('Control+A').catch(() => {});
+    await page.keyboard.press('Backspace').catch(() => {});
+    await sleep(rand(200, 400));
     await page.keyboard.type(decision.body, { delay: 28 });
     typed = true;
     await sleep(rand(600, 1000));
@@ -231,7 +283,8 @@ for (const index of [...picks]) {
   report.opened.push({
     creator: meta.name,
     lastMessageAt: meta.time,
-    lastMessage: latest.slice(0, 120),
+    lastMessage: latest.slice(0, 200),
+    threadMessages: cleaned,
     matchedRule: decision.rule,
     templateCategory: decision.category,
     draft: decision.body,

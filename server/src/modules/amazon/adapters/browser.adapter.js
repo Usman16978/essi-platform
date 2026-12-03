@@ -263,10 +263,13 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
    * scrolled to the top before reading (older bubbles hold the address/links).
    */
   async readThreadMessages(page) {
+    // textContent, not innerText: a clipped/scrolled bubble still exposes its
+    // whole text, so the address and links are never cut off.
     const collect = () =>
       page
-        .locator('[data-testid="CHAT-MESSAGE"]')
-        .allInnerTexts()
+        .evaluate(() =>
+          Array.from(document.querySelectorAll('[data-testid="CHAT-MESSAGE"]')).map((node) => node.textContent || ''),
+        )
         .catch(() => []);
 
     // Wait until the thread actually rendered.
@@ -275,38 +278,22 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
       await page.waitForTimeout(500);
     }
 
-    const scrollTop = () =>
-      page
-        .evaluate(() => {
-          const wrapper = document.querySelector('[data-testid="MESSAGE_BODY_WRAPPER"]');
-          if (wrapper && wrapper.scrollHeight > wrapper.clientHeight) {
-            const before = wrapper.scrollTop;
-            wrapper.scrollTop = 0;
-            return before === 0;
-          }
+    // Human-like scroll to the top of the message pane with the mouse wheel.
+    const box = await page
+      .locator('[data-testid="CHAT-MESSAGE"]')
+      .first()
+      .boundingBox()
+      .catch(() => null);
 
-          const node = document.querySelector('[data-testid="CHAT-MESSAGE"]');
-          let el = node?.parentElement;
-          while (el && el !== document.body && !(el.scrollHeight > el.clientHeight + 20)) el = el.parentElement;
-          if (!el || el === document.body) return true;
-
-          const before = el.scrollTop;
-          el.scrollTop = 0;
-          return before === 0;
-        })
-        .catch(() => true);
-
-    let messages = await collect();
-
-    for (let step = 0; step < 12; step += 1) {
-      const atTop = await scrollTop();
-      await page.waitForTimeout(500);
-      const next = await collect();
-      if (next.length > messages.length) messages = next;
-      if (atTop) break;
+    if (box) {
+      await page.mouse.move(box.x + box.width / 2, Math.max(box.y + 20, box.y));
+      for (let i = 0; i < 6; i += 1) {
+        await page.mouse.wheel(0, -600);
+        await page.waitForTimeout(250);
+      }
     }
 
-    return messages;
+    return collect();
   }
 
   /** Reads the Ads-console Messages drawer (read-only). */
