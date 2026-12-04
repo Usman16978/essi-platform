@@ -2,7 +2,7 @@ import { createApp } from './app.js';
 import { config } from './config/env.js';
 import { logger } from './config/logger.js';
 import { connectDatabase, disconnectDatabase } from './config/db.js';
-import { seedDatabase } from './db/seed/index.js';
+import { seedDatabase, clearDemoContent } from './db/seed/index.js';
 import { startAutomationScheduler, stopAutomationScheduler } from './modules/automation/scheduler.js';
 import { loadAmazonRuntimeConfig } from './modules/amazon/amazon.service.js';
 
@@ -14,6 +14,11 @@ async function main() {
     if (result.seeded) {
       logger.info('Demo dataset loaded', result.counts);
     }
+  }
+
+  if (config.liveOnly) {
+    await clearDemoContent();
+    logger.info('Live-only mode: demo creators and messages removed (templates kept)');
   }
 
   // Mirror the stored per-account Creator Connections URL/brand into the adapter.

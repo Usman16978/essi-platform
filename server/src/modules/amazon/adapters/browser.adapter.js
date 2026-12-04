@@ -336,11 +336,10 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
       if (meta?.name) list.push(meta);
     }
 
-    // Monitoring, not backfilling: only the two newest threads per sync.
     const targets = [
       ...list.filter((row) => row.unread),
       ...list.filter((row) => !row.unread),
-    ].slice(0, Math.min(limit, 2));
+    ].slice(0, Math.min(limit, 3));
 
     const messages = [];
     const brand = (getInboxRuntimeConfig().brandName || config.amazon.brandName || '').trim();

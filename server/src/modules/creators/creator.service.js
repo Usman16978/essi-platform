@@ -146,3 +146,35 @@ export async function updateCreator(id, payload, req) {
 
   return creator.toJSON();
 }
+
+/**
+ * Removes a creator together with the conversation history. Being able to clear
+ * old threads is a user decision; nothing is deleted automatically.
+ */
+export async function deleteCreator(id, req) {
+  const creator = await Creator.findById(id);
+  if (!creator) throw ApiError.notFound('Creator not found.');
+
+  const conversation = await Conversation.findOne({ creator: creator._id }).lean();
+  const messageCount = conversation ? await Message.countDocuments({ conversation: conversation._id }) : 0;
+
+  if (conversation) {
+    await Message.deleteMany({ conversation: conversation._id });
+    await Conversation.deleteOne({ _id: conversation._id });
+  }
+
+  await SampleRequest.deleteMany({ creator: creator._id });
+  await SampleOrder.deleteMany({ creator: creator._id });
+  await Creator.deleteOne({ _id: creator._id });
+
+  await recordActivity({
+    action: ACTIVITY_ACTIONS.CREATOR_UPDATED,
+    entity: { type: 'creator', id: creator._id },
+    summary: `Creator ${creator.name} deleted with ${messageCount} message(s)`,
+    severity: 'warning',
+    metadata: { messageCount },
+    req,
+  });
+
+  return { deleted: true, messages: messageCount };
+}

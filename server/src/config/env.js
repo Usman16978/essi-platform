@@ -27,6 +27,8 @@ const envSchema = z.object({
 
   MONGODB_URI: z.string().optional().default(''),
   SEED_ON_START: boolFromEnv(true),
+  /** true = keep the dashboard on live data only (wipes demo creators/messages). */
+  LIVE_ONLY: boolFromEnv(false),
   ALLOW_IN_MEMORY_DB: boolFromEnv(true),
 
   JWT_SECRET: z.string().optional().default(''),
@@ -115,6 +117,7 @@ export const config = Object.freeze({
 
   mongoUri: env.MONGODB_URI,
   allowInMemoryDb: env.ALLOW_IN_MEMORY_DB,
+  liveOnly: env.LIVE_ONLY,
   // Demo seeding is allowed in production only for an in-memory demo instance.
   seedOnStart: env.SEED_ON_START && (!isProduction || env.ALLOW_IN_MEMORY_DB),
 

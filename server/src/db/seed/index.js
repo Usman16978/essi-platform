@@ -45,8 +45,9 @@ const TEMPLATE_DEFS = [
   },
   {
     name: 'Sample Confirmation',
-    description: 'Sent once a sample has shipped.',
-    content: 'Sample sent!\nLooking forward.',
+    description: 'Sent once a sample request is confirmed.',
+    content:
+      'Thank you! A team member will contact you shortly to arrange the sample and next steps.',
     category: 'sample_confirmation',
     stage: 'sample_confirmation',
   },
@@ -877,4 +878,21 @@ export async function seedDatabase({ reset = false, inMemory = false } = {}) {
   logger.info('Seed complete', { counts, inMemory, demoAccount: DEMO_ACCOUNT.email });
 
   return { seeded: true, counts };
+}
+
+/**
+ * Keeps users and reply templates but removes the demo workspace content, so the
+ * dashboard only shows data that came from the live Amazon account.
+ */
+export async function clearDemoContent() {
+  await Promise.all([
+    Message.deleteMany({}),
+    Conversation.deleteMany({}),
+    Creator.deleteMany({}),
+    SampleRequest.deleteMany({}),
+    SampleOrder.deleteMany({}),
+    Product.deleteMany({}),
+    ActivityLog.deleteMany({}),
+  ]);
+  return true;
 }

@@ -12,6 +12,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { useApiQuery } from '../hooks/useApiQuery';
+import { api } from '../lib/api';
 import { formatDateTime, timeAgo, truncate } from '../lib/format';
 import {
   Avatar,
@@ -118,14 +119,27 @@ export default function CreatorDetailPage() {
               )}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => navigate(`/app/messages?creator=${creator?._id}`)}
-            className="inline-flex items-center gap-2 self-start rounded-lg bg-brand-600 px-3.5 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-brand-700"
-          >
-            <MessageSquare className="h-3.5 w-3.5" />
-            Open conversation
-          </button>
+          <div className="flex flex-col items-stretch gap-2 self-start sm:flex-row">
+            <button
+              type="button"
+              onClick={() => navigate(`/app/messages?creator=${creator?._id}`)}
+              className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3.5 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-brand-700"
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              Open conversation
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!window.confirm(`Delete ${creator?.name} and this whole conversation history?`)) return;
+                await api.delete(`/creators/${creator?._id}`);
+                navigate('/app/creators');
+              }}
+              className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-3 py-2 text-xs font-medium text-rose-600 transition hover:bg-rose-50"
+            >
+              Delete
+            </button>
+          </div>
         </div>
 
         <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">

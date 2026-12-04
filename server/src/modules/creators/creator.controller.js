@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { MARKETPLACES, CREATOR_STATUSES } from '../../domain/constants.js';
-import { createCreator, getCreator, listCreators, updateCreator } from './creator.service.js';
+import { createCreator, deleteCreator, getCreator, listCreators, updateCreator } from './creator.service.js';
 
 const creatorBody = z.object({
   name: z.string().trim().min(1, 'Creator name is required.').max(200),
@@ -36,4 +36,9 @@ export const create = asyncHandler(async (req, res) => {
 export const update = asyncHandler(async (req, res) => {
   const creator = await updateCreator(req.params.id, req.body, req);
   res.json({ data: { creator } });
+});
+
+export const remove = asyncHandler(async (req, res) => {
+  const result = await deleteCreator(req.params.id, req);
+  res.json({ data: result });
 });
