@@ -220,7 +220,18 @@ export default function AmazonPage() {
               </Badge>
             )}
             {canSync && (
-              <Button variant="secondary" size="sm" onClick={sync} loading={busy === 'sync'}>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={sync}
+                loading={busy === 'sync'}
+                disabled={status?.adapter === 'browser' && status?.browserAvailable === false}
+                title={
+                  status?.adapter === 'browser' && status?.browserAvailable === false
+                    ? 'Live sync needs Chrome on this server. Run the platform on your own machine/VPS.'
+                    : undefined
+                }
+              >
                 <RefreshCw className="h-3.5 w-3.5" />
                 Sync now
               </Button>

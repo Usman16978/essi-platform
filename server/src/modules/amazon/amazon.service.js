@@ -17,6 +17,7 @@ import {
   verifyState,
 } from './browser/interactive.js';
 import { setInboxRuntimeConfig, getInboxRuntimeConfig } from './browser/runtime-config.js';
+import { findChromeExecutable } from './browser/chrome-process.js';
 export async function getAmazonStatus() {
   const connection = await AmazonConnection.findOne({ isActive: true }).lean();
 
@@ -31,6 +32,7 @@ export async function getAmazonStatus() {
   return {
     adapter: config.amazon.adapter,
     isMock: config.amazon.adapter === 'mock',
+    browserAvailable: config.amazon.adapter === 'browser' ? Boolean(await findChromeExecutable()) : false,
     readOnly: config.amazon.readOnly,
     liveOrders: config.amazon.liveOrders,
     connection,
