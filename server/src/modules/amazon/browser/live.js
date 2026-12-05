@@ -28,15 +28,21 @@ export async function withLivePage(marketplace, task) {
   const browser = await chromium.connectOverCDP(debugEndpoint());
   const context = browser.contexts()[0] ?? (await browser.newContext({ viewport: null, locale: 'en-US' }));
 
-  // Reuse the tab the seller already has open - creating and closing tabs on
-  // every sync is what made Amazon re-check the session so aggressively.
-  const existing = context.pages().find((p) => p.url().includes('advertising.amazon.com'));
-  const page = existing ?? (await context.newPage());
+  const pickPage = () => {
+    const pages = context.pages().filter((p) => !p.isClosed());
+    return pages.find((p) => p.url().includes('advertising.amazon.com')) ?? pages[0];
+  };
+
+  let page = pickPage() ?? (await context.newPage());
 
   try {
     return await task(page, context);
   } catch (error) {
-    throw error;
+    if (!/closed/i.test(error.message)) throw error;
+
+    // The seller closed the tab mid-run: open a fresh one and retry once.
+    page = await context.newPage();
+    return task(page, context);
   }
 }
 

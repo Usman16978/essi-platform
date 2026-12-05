@@ -279,13 +279,26 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
 
   async openAdsDrawer(page) {
     const container = page.locator('[data-testid="CHANNEL-SCROLL-CONTAINER"]');
-    if (await container.count()) return true;
 
-    const button = page.getByRole('button', { name: /message/i }).first();
-    if (!(await button.count())) return false;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (await container.count()) return true;
 
-    await button.click({ timeout: 15000 }).catch(() => {});
-    await page.waitForTimeout(3500);
+      const back = page.locator('[data-testid="storm-ui-icon-arrow-left"]').first();
+      if (await back.count().catch(() => 0)) {
+        await back.click({ timeout: 5000 }).catch(() => {});
+        await page.waitForTimeout(1400);
+      }
+
+      const button = page.getByRole('button', { name: /message/i }).first();
+      if (!(await button.count().catch(() => 0))) {
+        await page.waitForTimeout(1500);
+        continue;
+      }
+
+      await button.click({ timeout: 10000 }).catch(() => {});
+      await page.waitForTimeout(2600);
+    }
+
     return (await container.count()) > 0;
   }
 
