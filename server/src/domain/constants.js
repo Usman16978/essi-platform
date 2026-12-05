@@ -36,6 +36,7 @@ export const CONVERSATION_STAGES = [
 export const TEMPLATE_CATEGORIES = [
   'initial_response',
   'address_request',
+  'asin_request',
   'sample_confirmation',
   'sample_unavailable',
   'shipping_update',

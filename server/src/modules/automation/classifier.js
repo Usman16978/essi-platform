@@ -30,10 +30,10 @@ const RULES = [
   {
     id: 'sample_request.address_only',
     intent: 'sample_request',
-    templateCategory: 'initial_response',
-    confidence: 0.6,
+    templateCategory: 'asin_request',
+    confidence: 0.7,
     when: ({ asins, hasAddress }) => asins.length === 0 && hasAddress,
-    reason: 'Address present but the ASIN was not identified.',
+    reason: 'Shipping address present but the ASIN is missing - ask only for the ASIN.',
   },
   {
     id: 'shipping.status',

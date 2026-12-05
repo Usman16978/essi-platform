@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
@@ -86,6 +86,7 @@ function StatSkeletons() {
 }
 
 export default function OverviewPage() {
+  const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState(null);
@@ -144,50 +145,24 @@ export default function OverviewPage() {
           <StatSkeletons />
         ) : (
           <>
-            <StatCard
-              icon={Users}
-              label="Creators"
-              value={stats?.totalCreators}
-              note={`${stats?.newCreatorsToday ?? 0} added today`}
-              tone="brand"
-            />
-            <StatCard
-              icon={Inbox}
-              label="Incoming"
-              value={stats?.totalInbound}
-              note={`${stats?.inboundToday ?? 0} received today`}
-              tone="sky"
-            />
-            <StatCard
-              icon={MessageSquare}
-              label="Pending replies"
-              value={stats?.pendingReplies}
-              note="Waiting for a prepared draft"
-              tone="violet"
-              urgent={(stats?.pendingReplies ?? 0) > 0}
-            />
-            <StatCard
-              icon={AlertTriangle}
-              label="Awaiting approval"
-              value={stats?.awaitingApproval}
-              note="Replies ready for your sign-off"
-              tone="amber"
-              urgent={(stats?.awaitingApproval ?? 0) > 0}
-            />
-            <StatCard
-              icon={PackageSearch}
-              label="Sample requests"
-              value={stats?.pendingSamples}
-              note="Open requests in the pipeline"
-              tone="rose"
-            />
-            <StatCard
-              icon={ShoppingBag}
-              label="Samples ordered"
-              value={stats?.samplesOrdered}
-              note="Fulfilled through Seller Central"
-              tone="emerald"
-            />
+            <Link to="/app/creators" className="block transition hover:opacity-90">
+              <StatCard icon={Users} label="Creators" value={stats?.totalCreators} note={`${stats?.newCreatorsToday ?? 0} added today`} tone="brand" />
+            </Link>
+            <Link to="/app/messages" className="block transition hover:opacity-90">
+              <StatCard icon={Inbox} label="Incoming" value={stats?.totalInbound} note={`${stats?.inboundToday ?? 0} received today`} tone="sky" />
+            </Link>
+            <Link to="/app/messages" className="block transition hover:opacity-90">
+              <StatCard icon={MessageSquare} label="Pending replies" value={stats?.pendingReplies} note="Waiting for a prepared draft" tone="violet" urgent={(stats?.pendingReplies ?? 0) > 0} />
+            </Link>
+            <Link to="/app/messages?status=awaiting_approval" className="block transition hover:opacity-90">
+              <StatCard icon={AlertTriangle} label="Awaiting approval" value={stats?.awaitingApproval} note="Replies ready for your sign-off" tone="amber" urgent={(stats?.awaitingApproval ?? 0) > 0} />
+            </Link>
+            <Link to="/app/samples" className="block transition hover:opacity-90">
+              <StatCard icon={PackageSearch} label="Sample requests" value={stats?.pendingSamples} note="Open requests in the pipeline" tone="rose" />
+            </Link>
+            <Link to="/app/sample-orders" className="block transition hover:opacity-90">
+              <StatCard icon={ShoppingBag} label="Samples ordered" value={stats?.samplesOrdered} note="Fulfilled through Seller Central" tone="emerald" />
+            </Link>
           </>
         )}
       </div>
@@ -218,7 +193,11 @@ export default function OverviewPage() {
                 </thead>
                 <tbody>
                   {data.recentMessages.map((message) => (
-                    <tr key={message._id} className="transition hover:bg-slate-50/60">
+                    <tr
+                      key={message._id}
+                      onClick={() => navigate(`/app/messages?creator=${message.creator?._id ?? ''}`)}
+                      className="cursor-pointer transition hover:bg-slate-50/60"
+                    >
                       <td>
                         <div className="flex items-center gap-2.5">
                           <Avatar name={message.creator?.name ?? ''} size="sm" />

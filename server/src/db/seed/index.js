@@ -68,6 +68,14 @@ const TEMPLATE_DEFS = [
     stage: 'awaiting_address',
   },
   {
+    name: 'ASIN Request',
+    description: 'Used when a creator sent a shipping address but not the product ASIN.',
+    content:
+      "Thanks! I have your shipping details — please send the ASIN of the product you'd like a sample of and I'll get it shipped out to you.",
+    category: 'asin_request',
+    stage: 'awaiting_asin',
+  },
+  {
     name: 'Out of Stock Notice',
     description: 'For products that are unavailable for sampling right now.',
     content:
