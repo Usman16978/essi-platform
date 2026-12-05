@@ -21,6 +21,8 @@ export function aiConfigured() {
 const usage = { day: new Date().toISOString().slice(0, 10), calls: 0 };
 
 function withinBudget() {
+  if (!config.ai.dailyLimit) return true; // 0 = no internal cap
+
   const today = new Date().toISOString().slice(0, 10);
   if (usage.day !== today) {
     usage.day = today;
