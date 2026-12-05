@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Loader2, Lock, Mail, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Loader2, Mail, ShieldCheck, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Button, Field, Input, PasswordInput } from '../components/ui';
 import { BrandMark } from '../components/layout/BrandMark';
@@ -167,22 +167,6 @@ export default function LoginPage() {
               {!submitting && <ArrowRight className="h-4 w-4" />}
             </Button>
           </form>
-
-          {(import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO_CREDENTIALS === 'true') && (
-            <div className="mt-6 rounded-xl border border-line bg-surface p-3.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink">
-                <Lock className="h-3 w-3 text-ink-soft" />
-                Demo workspace
-              </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                Owner: <span className="font-medium text-ink">owner@accautomation.dev</span> Â·{' '}
-                <span className="font-mono text-[10px] text-ink">ACCAutomation!2026</span>
-              </p>
-              <p className="mt-1 text-[10px] leading-relaxed text-ink-soft">
-                Team member: manager@accautomation.dev Â· same password (read + action, no settings).
-              </p>
-            </div>
-          )}
 
           {import.meta.env.DEV && (
             <p className="mt-6 text-center text-[11px] leading-relaxed text-ink-soft">
