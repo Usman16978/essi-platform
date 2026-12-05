@@ -10,7 +10,10 @@ import { logger } from '../../config/logger.js';
  */
 
 export function aiConfigured() {
-  return Boolean(config.ai.apiKey && config.ai.model);
+  if (!config.ai.model) return false;
+  // A local Ollama endpoint needs no API key; hosted providers do.
+  const isLocal = /localhost|127\.0\.0\.1/.test(config.ai.baseUrl);
+  return isLocal || Boolean(config.ai.apiKey);
 }
 
 function buildPrompt({ creatorName, threadMessages, templates, brand, stage }) {
@@ -57,7 +60,7 @@ export async function draftWithAI(input) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.ai.apiKey}`,
+        ...(config.ai.apiKey ? { Authorization: `Bearer ${config.ai.apiKey}` } : {}),
       },
       body: JSON.stringify({
         model: config.ai.model,
