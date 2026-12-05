@@ -61,6 +61,9 @@ export async function draftWithAI(input) {
       headers: {
         'Content-Type': 'application/json',
         ...(config.ai.apiKey ? { Authorization: `Bearer ${config.ai.apiKey}` } : {}),
+        // OpenRouter ignores these for other providers but uses them for ranking.
+        'HTTP-Referer': config.clientOrigins[0] ?? 'http://localhost:5173',
+        'X-Title': 'ACC Automation',
       },
       body: JSON.stringify({
         model: config.ai.model,
