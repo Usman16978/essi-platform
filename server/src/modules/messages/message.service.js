@@ -179,7 +179,7 @@ export async function prepareDraft(id, payload, req) {
     templateId: template?._id ?? message.draft?.templateId,
     source: manualBody ? 'manual' : aiResult ? 'ai' : 'template',
     intent: classification.intent,
-    requiresManualReview: manualBody ? false : Boolean(classification.requiresManualReview),
+    requiresManualReview: manualBody ? false : aiResult ? false : Boolean(classification.requiresManualReview),
     reviewReason: manualBody ? undefined : classification.reason,
     createdBy: message.draft?.createdBy ?? req?.user?._id,
     editedBy: manualBody ? req?.user?._id : message.draft?.editedBy,

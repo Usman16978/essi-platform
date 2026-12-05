@@ -4,6 +4,7 @@ import { ChevronDown, LogOut, Menu, Settings, X } from 'lucide-react';
 import { cn } from '../../lib/format';
 import { useAuth } from '../../context/AuthContext';
 import { Avatar } from '../ui';
+import { api } from '../../lib/api';
 import { pageTitleFor } from './Sidebar';
 
 export function Topbar({ onOpenMenu }) {
@@ -11,6 +12,27 @@ export function Topbar({ onOpenMenu }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pendingDrafts, setPendingDrafts] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const { data } = await api.get('/overview');
+        if (!cancelled) setPendingDrafts(Number(data?.data?.stats?.pendingReplies ?? 0));
+      } catch {
+        /* ignore - the badge is cosmetic */
+      }
+    };
+
+    load();
+    const timer = setInterval(load, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
   const menuRef = useRef(null);
 
   const title = pageTitleFor(location.pathname);
@@ -53,6 +75,17 @@ export function Topbar({ onOpenMenu }) {
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-[15px] font-semibold text-ink">{title}</h2>
       </div>
+
+      {pendingDrafts > 0 && (
+        <button
+          type="button"
+          onClick={() => navigate('/app/messages')}
+          className="hidden items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-100 sm:inline-flex"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+          {pendingDrafts} draft{pendingDrafts === 1 ? '' : 's'} ready
+        </button>
+      )}
 
       <div ref={menuRef} className="relative">
         <button
