@@ -62,6 +62,12 @@ const envSchema = z.object({
 
   AUTOMATION_ENABLED: boolFromEnv(false),
   MESSAGE_POLL_CRON: z.string().default('*/5 * * * *'),
+
+  /** Optional small model for drafting (any OpenAI-compatible endpoint). */
+  AI_API_KEY: z.string().trim().optional().default(''),
+  AI_BASE_URL: z.string().trim().default('https://api.groq.com/openai/v1'),
+  AI_MODEL: z.string().trim().default('llama-3.1-8b-instant'),
+  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(25_000),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -156,6 +162,13 @@ export const config = Object.freeze({
       sellerId: env.SPAPI_SELLER_ID,
       region: env.SPAPI_REGION,
     },
+  },
+
+  ai: {
+    apiKey: env.AI_API_KEY,
+    baseUrl: env.AI_BASE_URL,
+    model: env.AI_MODEL,
+    timeoutMs: env.AI_TIMEOUT_MS,
   },
 
   browser: {

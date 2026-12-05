@@ -17,8 +17,8 @@ const draftSchema = new mongoose.Schema(
   {
     body: { type: String, trim: true, maxlength: 10_000 },
     templateId: { type: mongoose.Schema.Types.ObjectId, ref: 'ReplyTemplate' },
-    /** template = rule matched a knowledge-base template, manual = written by a seller. */
-    source: { type: String, enum: ['template', 'manual'], default: 'template' },
+    /** template = knowledge base, ai = small model draft, manual = written by a seller. */
+    source: { type: String, enum: ['template', 'ai', 'manual'], default: 'template' },
     intent: { type: String, trim: true, maxlength: 80 },
     requiresManualReview: { type: Boolean, default: false },
     reviewReason: { type: String, trim: true, maxlength: 500 },

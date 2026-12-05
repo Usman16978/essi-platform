@@ -1,0 +1,90 @@
+import { config } from '../../../config/env.js';
+import { logger } from '../../../config/logger.js';
+
+/**
+ * Optional small-model drafting.
+ *
+ * Any OpenAI-compatible endpoint works (Groq's free tier, OpenRouter free
+ * models, Ollama locally). The model only *writes* a draft - it can never send,
+ * approve or order anything.
+ */
+
+export function aiConfigured() {
+  return Boolean(config.ai.apiKey && config.ai.model);
+}
+
+function buildPrompt({ creatorName, threadMessages, templates, brand, stage }) {
+  const templateList = templates
+    .map((t) => `- ${t.category}: ${String(t.content).replace(/\s+/g, ' ').slice(0, 220)}`)
+    .join('\n');
+
+  const thread = threadMessages
+    .slice(-6)
+    .map((m) => `${m.direction === 'outbound' ? 'BRAND' : 'CREATOR'}: ${String(m.body).replace(/\s+/g, ' ').slice(0, 700)}`)
+    .join('\n');
+
+  return [
+    {
+      role: 'system',
+      content:
+        'You are the assistant for an Amazon brand replying to Creator Connections creators. ' +
+        'Read the whole thread, work out what the creator needs, and write ONE short reply (max 60 words). ' +
+        'Rules: never invent an ASIN, address, sample or shipment. If the creator already gave ASIN and address, ' +
+        'confirm receipt and say a team member will contact them shortly. If one of them is missing, ask only for ' +
+        'the missing item. If the message is an agency/promotional pitch, reply that the team will review it. ' +
+        'Always be polite and sign off as the brand team. Reply in English only. ' +
+        'Return strict JSON: {"intent":"short_intent","draft":"the reply text"}',
+    },
+    {
+      role: 'user',
+      content:
+        `Brand: ${brand || 'the brand'}\nCreator: ${creatorName || 'creator'}\nStage: ${stage || 'unknown'}\n\n` +
+        `Thread:\n${thread}\n\n` +
+        `Preferred house templates (match this tone when suitable):\n${templateList || '(none)'}\n\n` +
+        'Return the JSON now.',
+    },
+  ];
+}
+
+export async function draftWithAI(input) {
+  if (!aiConfigured()) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), config.ai.timeoutMs);
+
+  try {
+    const response = await fetch(`${config.ai.baseUrl.replace(/\/$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${config.ai.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: config.ai.model,
+        temperature: 0.3,
+        max_tokens: 350,
+        response_format: { type: 'json_object' },
+        messages: buildPrompt(input),
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      throw new Error(`AI endpoint returned ${response.status}`);
+    }
+
+    const payload = await response.json();
+    const raw = payload?.choices?.[0]?.message?.content ?? '';
+    const parsed = JSON.parse(raw);
+
+    const draft = String(parsed.draft ?? '').trim();
+    if (!draft) throw new Error('AI returned an empty draft');
+
+    return { intent: String(parsed.intent ?? 'ai_draft').slice(0, 60), draft, model: config.ai.model };
+  } catch (error) {
+    logger.warn('AI drafting failed; falling back to rules', { error: error.message });
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}

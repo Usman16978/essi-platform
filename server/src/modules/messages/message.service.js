@@ -9,6 +9,8 @@ import { containsPattern } from '../../utils/text.js';
 import { paginationMeta, parsePagination } from '../../utils/pagination.js';
 import { ACTIVITY_ACTIONS, PENDING_REPLY_STATUSES } from '../../domain/constants.js';
 import { classifyMessage } from '../automation/classifier.js';
+import { aiConfigured, draftWithAI } from '../automation/ai.js';
+import { config } from '../../config/env.js';
 import { getAmazonAdapter } from '../amazon/adapter.factory.js';
 import { recordActivity } from '../activity/activity.service.js';
 
@@ -151,13 +153,31 @@ export async function prepareDraft(id, payload, req) {
     template = await pickTemplate(classification.templateCategory);
   }
 
-  const draftBody = manualBody || template?.content || FALLBACK_REPLY;
+  // Small-model draft when configured; rules/templates remain the fallback.
+  let aiResult = null;
+  if (!manualBody && aiConfigured()) {
+    const [recent, activeTemplates, creator] = await Promise.all([
+      Message.find({ conversation: message.conversation }).sort({ occurredAt: -1 }).limit(6).lean(),
+      ReplyTemplate.find({ isActive: true }).select('category content').lean(),
+      Creator.findById(message.creator).select('name').lean(),
+    ]);
+
+    aiResult = await draftWithAI({
+      creatorName: creator?.name,
+      threadMessages: recent.reverse(),
+      templates: activeTemplates,
+      brand: config.amazon.brandName,
+      stage: classification.intent,
+    });
+  }
+
+  const draftBody = manualBody || aiResult?.draft || template?.content || FALLBACK_REPLY;
   const now = new Date();
 
   message.draft = {
     body: draftBody,
     templateId: template?._id ?? message.draft?.templateId,
-    source: manualBody ? 'manual' : 'template',
+    source: manualBody ? 'manual' : aiResult ? 'ai' : 'template',
     intent: classification.intent,
     requiresManualReview: manualBody ? false : Boolean(classification.requiresManualReview),
     reviewReason: manualBody ? undefined : classification.reason,
