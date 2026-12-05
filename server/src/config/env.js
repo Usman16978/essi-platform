@@ -25,7 +25,7 @@ const envSchema = z.object({
   CLIENT_ORIGIN: z.string().default('http://localhost:5173'),
   LOG_LEVEL: z.enum(['error', 'warn', 'info', 'http', 'debug']).default('debug'),
 
-  MONGODB_URI: z.string().optional().default(''),
+  MONGODB_URI: z.string().trim().optional().default(''),
   SEED_ON_START: boolFromEnv(true),
   /** true = keep the dashboard on live data only (wipes demo creators/messages). */
   LIVE_ONLY: boolFromEnv(false),
