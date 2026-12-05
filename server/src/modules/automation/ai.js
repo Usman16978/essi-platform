@@ -1,5 +1,5 @@
-import { config } from '../../../config/env.js';
-import { logger } from '../../../config/logger.js';
+import { config } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
 
 /**
  * Optional small-model drafting.
