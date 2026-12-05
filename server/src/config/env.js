@@ -34,7 +34,12 @@ const envSchema = z.object({
   JWT_SECRET: z.string().optional().default(''),
   JWT_EXPIRES_IN: z.string().default('12h'),
   COOKIE_NAME: z.string().default('acc_session'),
-  ALLOW_SIGNUP: boolFromEnv(true),
+  ALLOW_SIGNUP: boolFromEnv(false),
+
+  /** Primary login created/updated from the environment (no signup needed). */
+  ADMIN_EMAIL: z.string().trim().toLowerCase().optional().default(''),
+  ADMIN_PASSWORD: z.string().optional().default(''),
+  ADMIN_NAME: z.string().trim().default('Workspace owner'),
 
   CREDENTIAL_ENCRYPTION_KEY: z.string().optional().default(''),
 
@@ -136,6 +141,11 @@ export const config = Object.freeze({
     cookieMaxAgeMs: 12 * 60 * 60 * 1000,
     secureCookie: isProduction,
     allowSignup: env.ALLOW_SIGNUP,
+    admin: {
+      email: env.ADMIN_EMAIL,
+      password: env.ADMIN_PASSWORD,
+      name: env.ADMIN_NAME,
+    },
     usedDevFallback: !env.JWT_SECRET,
   },
 

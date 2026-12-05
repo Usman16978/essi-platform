@@ -892,6 +892,52 @@ export async function seedDatabase({ reset = false, inMemory = false } = {}) {
  * Keeps users and reply templates but removes the demo workspace content, so the
  * dashboard only shows data that came from the live Amazon account.
  */
+/**
+ * Creates the reply templates only (no demo creators or messages). Used on a
+ * hosted deployment where the dashboard must show real account data only.
+ */
+export async function seedTemplatesOnly() {
+  const existing = await ReplyTemplate.countDocuments();
+  if (existing > 0) return { created: 0, total: existing };
+
+  for (const def of TEMPLATE_DEFS) {
+    await ReplyTemplate.create({ ...def, isSystem: true, isActive: true });
+  }
+
+  return { created: TEMPLATE_DEFS.length, total: TEMPLATE_DEFS.length };
+}
+
+/**
+ * Creates (or refreshes) the primary login from ADMIN_EMAIL / ADMIN_PASSWORD so
+ * the client signs in with the credentials we configure, not a demo account.
+ */
+export async function ensureAdminUser({ email, password, name } = {}) {
+  if (!email || !password) return null;
+
+  const normalized = String(email).toLowerCase().trim();
+  const passwordHash = await User.hashPassword(password);
+  const existing = await User.findOne({ email: normalized });
+
+  if (existing) {
+    existing.passwordHash = passwordHash;
+    existing.role = 'owner';
+    existing.status = 'active';
+    if (!existing.name && name) existing.name = name;
+    await existing.save({ validateBeforeSave: false });
+    return { created: false, email: normalized };
+  }
+
+  await User.create({
+    name: name || 'Workspace owner',
+    email: normalized,
+    passwordHash,
+    role: 'owner',
+    status: 'active',
+  });
+
+  return { created: true, email: normalized };
+}
+
 export async function clearDemoContent() {
   await Promise.all([
     Message.deleteMany({}),

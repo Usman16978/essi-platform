@@ -2,7 +2,7 @@ import { createApp } from './app.js';
 import { config } from './config/env.js';
 import { logger } from './config/logger.js';
 import { connectDatabase, disconnectDatabase } from './config/db.js';
-import { seedDatabase, clearDemoContent } from './db/seed/index.js';
+import { seedDatabase, clearDemoContent, ensureAdminUser, seedTemplatesOnly } from './db/seed/index.js';
 import { startAutomationScheduler, stopAutomationScheduler } from './modules/automation/scheduler.js';
 import { loadAmazonRuntimeConfig } from './modules/amazon/amazon.service.js';
 
@@ -10,10 +10,24 @@ async function main() {
   const { inMemory } = await connectDatabase();
 
   if (config.seedOnStart) {
-    const result = await seedDatabase({ inMemory });
-    if (result.seeded) {
-      logger.info('Demo dataset loaded', result.counts);
+    if (config.isProduction || config.liveOnly) {
+      // Hosted deployment: templates only, no demo workspace.
+      const templates = await seedTemplatesOnly();
+      logger.info('Reply templates ready', templates);
+    } else {
+      const result = await seedDatabase({ inMemory });
+      if (result.seeded) {
+        logger.info('Demo dataset loaded', result.counts);
+      }
     }
+  }
+
+  const admin = await ensureAdminUser(config.auth.admin).catch((error) => {
+    logger.warn('Could not create the configured login', { error: error.message });
+    return null;
+  });
+  if (admin) {
+    logger.info(`Primary login ready: ${admin.email}${admin.created ? ' (created)' : ''}`);
   }
 
   if (config.liveOnly) {
