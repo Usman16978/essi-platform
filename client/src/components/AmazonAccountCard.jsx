@@ -183,14 +183,15 @@ export default function AmazonAccountCard() {
           <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">{error}</div>
         )}
 
-        {demoMode ? (
+        {demoMode && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-relaxed text-amber-800">
-            This preview runs on sample data, so no Amazon account is linked here and it cannot be linked
-            from this deployment. On the delivered build you connect your own Seller Central / Ads account
-            from this same screen — one sign-in in a normal Chrome window — and everything below reads live
-            data.
+            This deployment is running in demo mode (<code>AMAZON_ADAPTER=mock</code>), so live sync is
+            disabled here. Set <code>AMAZON_ADAPTER=browser</code> on a server that has Chrome installed to
+            connect the real account. The linking options below still show how it works.
           </div>
-        ) : !isOwner ? (
+        )}
+
+        {!isOwner ? (
           <p className="text-[11px] text-ink-soft">Only the workspace owner can link or remove the Amazon account.</p>
         ) : (
           <>

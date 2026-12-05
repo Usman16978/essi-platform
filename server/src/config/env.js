@@ -42,7 +42,7 @@ const envSchema = z.object({
 
   CREDENTIAL_ENCRYPTION_KEY: z.string().optional().default(''),
 
-  AMAZON_ADAPTER: z.enum(['mock', 'spapi', 'browser']).default('mock'),
+  AMAZON_ADAPTER: z.enum(['mock', 'spapi', 'browser']).default('browser'),
   AMAZON_READ_ONLY: boolFromEnv(true),
   AMAZON_LIVE_ORDERS: boolFromEnv(false),
   AMAZON_BROWSER_ENABLED: boolFromEnv(false),
