@@ -362,9 +362,7 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
     const rows = page.locator('[data-testid="CHANNEL-SCROLL-CONTAINER"] > div');
     const total = await rows.count();
 
-    // Read the list once, then only open what is worth opening: unread threads
-    // first, newest first. Hammering every conversation is what made Amazon show
-    // "Something went wrong" after four or five clicks.
+    // Read the list once, keeping each row's position.
     const list = [];
     for (let index = 0; index < total; index += 1) {
       const meta = await rows
@@ -380,12 +378,20 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
         })
         .catch(() => null);
 
-      if (meta?.name) list.push(meta);
+      if (meta?.name) list.push({ ...meta, index });
     }
 
-    // Newest threads first - this is a monitor, not a backfill.
+    // Newest first, and each creator only once per sync - the same person can
+    // appear several times in the drawer, which used to re-open the same thread.
+    const seenNames = new Set();
     const targets = [...list]
       .sort((a, b) => timeScore(b.time) - timeScore(a.time))
+      .filter((row) => {
+        const key = row.name.trim().toLowerCase();
+        if (seenNames.has(key)) return false;
+        seenNames.add(key);
+        return true;
+      })
       .slice(0, Math.min(limit, 3));
 
     const messages = [];
@@ -399,14 +405,26 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
         // Human-ish pacing between conversations.
         await page.waitForTimeout(2500 + Math.round(Math.random() * 2500));
 
-        const row = page
-          .locator('[data-testid="CHANNEL-SCROLL-CONTAINER"] > div')
-          .filter({ hasText: target.name })
-          .first();
+        const row = rows.nth(target.index);
+        if (!(await row.count().catch(() => 0))) continue;
 
-        if (!(await row.count())) continue;
         await row.click({ timeout: 8000 });
-        await page.waitForTimeout(2500);
+
+        // Stay inside the conversation for a moment, like a person reading it.
+        await page.waitForTimeout(1500 + Math.round(Math.random() * 1200));
+
+        const header = (await page.locator('[data-testid="chat-breadcrumb-header"]').first().innerText().catch(() => '')) ||
+          (await page.locator('body').innerText().catch(() => '')).slice(0, 400);
+
+        if (target.name && !header.toLowerCase().includes(target.name.toLowerCase())) {
+          logger.warn('Opened a different conversation than expected; skipping', { expected: target.name });
+          const back = page.locator('[data-testid="storm-ui-icon-arrow-left"]').first();
+          if (await back.count().catch(() => 0)) {
+            await back.click({ timeout: 5000 }).catch(() => {});
+            await page.waitForTimeout(1200);
+          }
+          continue;
+        }
 
         const bodyText = (await page.locator('body').innerText().catch(() => '')).slice(0, 900);
         if (/something went wrong/i.test(bodyText)) {
