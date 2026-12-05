@@ -68,6 +68,8 @@ const envSchema = z.object({
   AI_BASE_URL: z.string().trim().default('https://api.groq.com/openai/v1'),
   AI_MODEL: z.string().trim().default('llama-3.1-8b-instant'),
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(25_000),
+  /** Hard cap on AI drafts per day (free tiers are request-limited). */
+  AI_DAILY_LIMIT: z.coerce.number().int().positive().default(40),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -169,6 +171,7 @@ export const config = Object.freeze({
     baseUrl: env.AI_BASE_URL,
     model: env.AI_MODEL,
     timeoutMs: env.AI_TIMEOUT_MS,
+    dailyLimit: env.AI_DAILY_LIMIT,
   },
 
   browser: {

@@ -16,6 +16,23 @@ export function aiConfigured() {
   return isLocal || Boolean(config.ai.apiKey);
 }
 
+/* Daily call budget: a draft is only written for a brand-new inbound message,
+   so a handful of calls a day is normal. This guard keeps a free tier safe. */
+const usage = { day: new Date().toISOString().slice(0, 10), calls: 0 };
+
+function withinBudget() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (usage.day !== today) {
+    usage.day = today;
+    usage.calls = 0;
+  }
+  return usage.calls < config.ai.dailyLimit;
+}
+
+export function aiUsage() {
+  return { ...usage, dailyLimit: config.ai.dailyLimit };
+}
+
 function buildPrompt({ creatorName, threadMessages, templates, brand, stage }) {
   const templateList = templates
     .map((t) => `- ${t.category}: ${String(t.content).replace(/\s+/g, ' ').slice(0, 220)}`)
@@ -51,6 +68,10 @@ function buildPrompt({ creatorName, threadMessages, templates, brand, stage }) {
 
 export async function draftWithAI(input) {
   if (!aiConfigured()) return null;
+  if (!withinBudget()) {
+    logger.warn('Daily AI draft budget reached; using rules instead', aiUsage());
+    return null;
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.ai.timeoutMs);
@@ -80,6 +101,7 @@ export async function draftWithAI(input) {
     }
 
     const payload = await response.json();
+    usage.calls += 1;
     const raw = payload?.choices?.[0]?.message?.content ?? '';
     const parsed = JSON.parse(raw);
 
