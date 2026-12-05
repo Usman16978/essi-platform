@@ -62,7 +62,8 @@ const RULES = [
   },
 ];
 
-const ADDRESS_HINTS = /address|street|avenue|ave\b|road|rd\b|boulevard|suite|apt|apartment|zip|postal|shipping/i;
+const ADDRESS_HINTS = /address|street|avenue|ave\b|road|rd\b|drive|dr\b|court|ct\b|lane|ln\b|boulevard|blvd|suite|apt|apartment|zip|postal|shipping|way\b/i;
+const US_ZIP = /\b\d{5}(?:-\d{4})?\b/;
 
 function extractAsins(text) {
   return [...new Set(text.match(new RegExp(ASIN_PATTERN.source, 'gi')) ?? [])].map((asin) =>
@@ -71,6 +72,8 @@ function extractAsins(text) {
 }
 
 function looksLikeAddress(text) {
+  // A US ZIP (or ZIP+4) on its own is already strong evidence.
+  if (US_ZIP.test(text)) return true;
   if (!ADDRESS_HINTS.test(text)) return false;
   // A postal-code-ish token (4+ digits or a UK-style code) alongside an address hint.
   return /\b\d{4,6}\b|\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b/i.test(text);

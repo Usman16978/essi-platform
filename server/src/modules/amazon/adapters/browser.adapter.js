@@ -55,6 +55,37 @@ function fingerprint(...parts) {
   return crypto.createHash('sha1').update(parts.filter(Boolean).join('|')).digest('hex').slice(0, 24);
 }
 
+/** Turns a drawer timestamp ("9 hours ago", "11/26/2026", "10:11 AM") into ms. */
+function timeScore(text) {
+  const raw = String(text || '').toLowerCase().trim();
+  const now = Date.now();
+  let match;
+
+  if ((match = raw.match(/(\d+)\s*(?:sec|second)s?\s*ago/))) return now - Number(match[1]) * 1_000;
+  if ((match = raw.match(/(\d+)\s*(?:min|minute)s?\s*ago/))) return now - Number(match[1]) * 60_000;
+  if ((match = raw.match(/(\d+)\s*(?:hour|hr)s?\s*ago/))) return now - Number(match[1]) * 3_600_000;
+  if ((match = raw.match(/(\d+)\s*day(?:s)?\s*ago/))) return now - Number(match[1]) * 86_400_000;
+  if (/yesterday/.test(raw)) return now - 86_400_000;
+
+  if ((match = raw.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/))) {
+    const month = Number(match[1]) - 1;
+    const day = Number(match[2]);
+    const year = Number(match[3]) < 100 ? 2000 + Number(match[3]) : Number(match[3]);
+    return new Date(year, month, day).getTime();
+  }
+
+  if ((match = raw.match(/(\d{1,2}):(\d{2})\s*(am|pm)?/))) {
+    const date = new Date();
+    let hours = Number(match[1]);
+    if (match[3] === 'pm' && hours < 12) hours += 12;
+    if (match[3] === 'am' && hours === 12) hours = 0;
+    date.setHours(hours, Number(match[2]), 0, 0);
+    return date.getTime();
+  }
+
+  return 0;
+}
+
 export class BrowserAmazonAdapter extends AmazonAdapter {
   get mode() {
     return 'browser';
@@ -301,8 +332,11 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
     const inboxUrl =
       getInboxRuntimeConfig().creatorConnectionsUrl || config.browser.creatorConnectionsUrl;
 
-    await page.goto(inboxUrl, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(3000);
+    const base = String(inboxUrl).split('?')[0];
+    if (!page.url().startsWith(base)) {
+      await page.goto(inboxUrl, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(3000);
+    }
     await this.assertAdsSignedIn(page);
 
     if (!(await this.openAdsDrawer(page))) {
@@ -336,10 +370,10 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
       if (meta?.name) list.push(meta);
     }
 
-    const targets = [
-      ...list.filter((row) => row.unread),
-      ...list.filter((row) => !row.unread),
-    ].slice(0, Math.min(limit, 3));
+    // Newest threads first - this is a monitor, not a backfill.
+    const targets = [...list]
+      .sort((a, b) => timeScore(b.time) - timeScore(a.time))
+      .slice(0, Math.min(limit, 3));
 
     const messages = [];
     const brand = (getInboxRuntimeConfig().brandName || config.amazon.brandName || '').trim();

@@ -27,12 +27,16 @@ export async function withLivePage(marketplace, task) {
 
   const browser = await chromium.connectOverCDP(debugEndpoint());
   const context = browser.contexts()[0] ?? (await browser.newContext({ viewport: null, locale: 'en-US' }));
-  const page = await context.newPage();
+
+  // Reuse the tab the seller already has open - creating and closing tabs on
+  // every sync is what made Amazon re-check the session so aggressively.
+  const existing = context.pages().find((p) => p.url().includes('advertising.amazon.com'));
+  const page = existing ?? (await context.newPage());
 
   try {
     return await task(page, context);
-  } finally {
-    await page.close().catch(() => {});
+  } catch (error) {
+    throw error;
   }
 }
 
