@@ -39,7 +39,6 @@ const envSchema = z.object({
   /** Primary login created/updated from the environment (no signup needed). */
   ADMIN_EMAIL: z.string().trim().toLowerCase().optional().default(''),
   ADMIN_PASSWORD: z.string().optional().default(''),
-  ADMIN_NAME: z.string().trim().default('Workspace owner'),
 
   CREDENTIAL_ENCRYPTION_KEY: z.string().optional().default(''),
 
@@ -144,7 +143,6 @@ export const config = Object.freeze({
     admin: {
       email: env.ADMIN_EMAIL,
       password: env.ADMIN_PASSWORD,
-      name: env.ADMIN_NAME,
     },
     usedDevFallback: !env.JWT_SECRET,
   },
