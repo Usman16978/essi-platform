@@ -14,6 +14,7 @@ import {
   closeInteractiveSession,
   getInteractiveStatus,
   hydrateLiveWindow,
+  persistLiveSession,
   saveInteractiveSession,
   startInteractiveSession,
   verifyState,
@@ -183,6 +184,9 @@ export async function syncConnection(req) {
       marketplace: connection.marketplace ?? config.amazon.marketplace,
       adapterMode: adapter.mode,
     });
+
+    // Save the exact cookies that just worked, so a restart reopens signed in.
+    await persistLiveSession(config.amazon.marketplace).catch(() => false);
 
     connection.status = 'connected';
     connection.lastSyncAt = now;

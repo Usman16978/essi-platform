@@ -210,6 +210,17 @@ export async function hydrateLiveWindow(marketplace, cookieOverride) {
 
   await page.waitForLoadState('domcontentloaded').catch(() => {});
 
+  // A freshly relaunched Chrome often sits on about:blank for a moment. If we
+  // check then, it looks "already signed in" and the real redirect to the
+  // sign-in page is missed. Always land on the target first.
+  const currentUrl = page.url();
+  const onAmazon = /amazon\.com|sellercentral/i.test(currentUrl);
+
+  if (!onAmazon) {
+    await page.goto(liveTarget(market), { waitUntil: 'domcontentloaded' }).catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+  }
+
   if (!(await isOnSignInPage(page))) {
     return { hydrated: false, reason: 'already-signed-in' };
   }
@@ -217,7 +228,7 @@ export async function hydrateLiveWindow(marketplace, cookieOverride) {
   try {
     await context.addCookies(stored.cookies);
     await page.goto(liveTarget(market), { waitUntil: 'domcontentloaded' }).catch(() => {});
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    await new Promise((resolve) => setTimeout(resolve, 3_500));
 
     if (await isOnSignInPage(page)) {
       return { hydrated: false, reason: 'cookies-expired' };
@@ -288,52 +299,77 @@ export async function saveInteractiveSession(marketplace) {
     );
   }
 
-  // Validate on the seller's own browser: open a probe tab, load Seller Central
-  // home, and accept any authenticated screen (Creator Connections is not
-  // available to every account, so it cannot be the acceptance test).
-  const probe = await live.context.newPage();
-  const runtime = getInboxRuntimeConfig();
-  const probeUrl =
-    runtime.creatorConnectionsUrl || config.browser.creatorConnectionsUrl || sellerCentralUrl('/', market);
+  // Validate in the *existing* window instead of opening a probe tab. A second
+  // tab flashing open (sometimes through accounts.google.com) confused the
+  // seller and served no purpose.
+  const page = live.page;
+  await page.waitForLoadState('domcontentloaded').catch(() => {});
 
-  try {
-    await probe.goto(probeUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch(() => {});
+  const signInForm = await resolveFirst(page, SIGN_IN_MARKERS, { timeout: 1_000 });
+  let loggedIn = !signInForm && (await isLoggedInPage(page));
+
+  if (!loggedIn) {
+    await page.goto(liveTarget(market), { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch(() => {});
     await new Promise((resolve) => setTimeout(resolve, 2_500));
 
-    const signInForm = await resolveFirst(probe, SIGN_IN_MARKERS, { timeout: 1_000 });
-    const loggedIn = !signInForm && (await isLoggedInPage(probe));
+    const stillSignIn = await resolveFirst(page, SIGN_IN_MARKERS, { timeout: 1_000 });
+    loggedIn = !stillSignIn && (await isLoggedInPage(page));
+  }
 
-    if (!loggedIn) {
-      throw ApiError.conflict(
-        'This browser is not signed in to Seller Central yet. Sign in with the sub-user in the window, then press "Save session" again.',
-        { code: 'NOT_SIGNED_IN' },
-      );
-    }
+  if (!loggedIn) {
+    throw ApiError.conflict(
+      'This browser is not signed in to Seller Central yet. Sign in with the sub-user in the window, then press "Save session" again.',
+      { code: 'NOT_SIGNED_IN' },
+    );
+  }
+
+  const state = await live.context.storageState();
+  if (!state.cookies?.length) {
+    throw ApiError.conflict('No cookies were captured. Make sure Seller Central finished loading.', {
+      code: 'NO_COOKIES',
+    });
+  }
+
+  const creatorConnections = await probeCreatorConnections(page, market);
+
+  await writeSessionState(market, state);
+  logger.info('Interactive Seller Central session saved', {
+    marketplace: market,
+    cookies: state.cookies.length,
+    creatorConnections,
+  });
+
+  return {
+    ...statusPayload(),
+    saved: true,
+    cookies: state.cookies.length,
+    creatorConnections,
+  };
+}
+
+/**
+ * Writes the live window's current cookies to disk after a successful sync.
+ * This keeps the saved jar identical to the browser that is actually working,
+ * so a later restart reopens signed in.
+ */
+export async function persistLiveSession(marketplace) {
+  const market = String(marketplace ?? config.amazon.marketplace).toUpperCase();
+  const live = await attachLiveSession(market).catch(() => null);
+  if (!live) return false;
+
+  try {
+    if (await isOnSignInPage(live.page)) return false;
 
     const state = await live.context.storageState();
-    if (!state.cookies?.length) {
-      throw ApiError.conflict('No cookies were captured. Make sure Seller Central finished loading.', {
-        code: 'NO_COOKIES',
-      });
-    }
-
-    const creatorConnections = await probeCreatorConnections(probe, market);
+    const hasAuth = state.cookies?.some((cookie) =>
+      /^(at-main|sess-at-main|x-main|session-token|session-id|sst-main)$/i.test(cookie.name),
+    );
+    if (!hasAuth) return false;
 
     await writeSessionState(market, state);
-    logger.info('Interactive Seller Central session saved', {
-      marketplace: market,
-      cookies: state.cookies.length,
-      creatorConnections,
-    });
-
-    return {
-      ...statusPayload(),
-      saved: true,
-      cookies: state.cookies.length,
-      creatorConnections,
-    };
-  } finally {
-    await probe.close().catch(() => {});
+    return true;
+  } catch {
+    return false;
   }
 }
 

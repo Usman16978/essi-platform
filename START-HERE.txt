@@ -4,12 +4,10 @@ ACC Automation - how to start
 Double-click these files (no terminal typing needed):
 
 1) INSTALL.bat          - one time only. Installs packages.
-2) START.bat            - starts the API + dashboard and opens the browser.
-3) START-PRODUCTION.bat - builds the dashboard and serves it on ONE port (http://localhost:4000).
-4) STOP.bat             - stops everything (frees ports 4000 and 5173).
+2) START.bat            - builds and starts everything, then opens the browser.
+3) STOP.bat             - stops everything (frees ports 4000 and 5173).
 
-Dashboard : http://localhost:5173   (START.bat)
-API       : http://localhost:4000
+Dashboard : http://localhost:4000   (START.bat)
 Login     : the ADMIN_EMAIL / ADMIN_PASSWORD from server\.env
 
 If the browser opens before the server is ready, wait a few seconds and refresh.
@@ -22,6 +20,7 @@ Settings -> Amazon account:
 
 Sync
 ----
-Settings -> Open connection page -> "Sync now".
-The bot reads only the newest 3 conversations and prepares drafts.
+Settings -> "Sync inbox now".
+A sync reads the newest 3 conversations and can take 1-2 minutes; wait for the
+green message. The bot reads only those 3 conversations and prepares drafts.
 Nothing is sent until you press Approve.

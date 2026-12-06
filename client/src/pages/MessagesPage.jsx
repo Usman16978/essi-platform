@@ -224,7 +224,7 @@ export default function MessagesPage() {
     setActionError(null);
     setNotice(null);
     try {
-      const response = await api.post('/automation/run', {});
+      const response = await api.post('/automation/run', {}, { timeout: 300_000 });
       const result = response.data.data;
       if (result.skipped) {
         setNotice(result.reason);

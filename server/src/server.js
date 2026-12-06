@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { createApp } from './app.js';
 import { config } from './config/env.js';
 import { logger } from './config/logger.js';
@@ -6,9 +8,31 @@ import { seedDatabase, clearDemoContent, ensureAdminUser, seedTemplatesOnly } fr
 import { ActivityLog } from './db/models/index.js';
 import { startAutomationScheduler, stopAutomationScheduler } from './modules/automation/scheduler.js';
 import { loadAmazonRuntimeConfig, ensureConnection } from './modules/amazon/amazon.service.js';
+import { retireLegacyProfileChrome } from './modules/amazon/browser/chrome-process.js';
 import { hasSessionState } from './modules/amazon/browser/session.js';
 
+/** Copies the encrypted cookie jar out of the old (OneDrive) data folder once. */
+function migrateBrowserState() {
+  const legacy = path.join(config.repoRoot, 'data', 'browser-state');
+  if (path.resolve(legacy) === path.resolve(config.browser.stateDir)) return;
+  if (!fs.existsSync(legacy)) return;
+
+  try {
+    fs.mkdirSync(config.browser.stateDir, { recursive: true });
+    for (const name of fs.readdirSync(legacy)) {
+      const destination = path.join(config.browser.stateDir, name);
+      if (!fs.existsSync(destination)) {
+        fs.copyFileSync(path.join(legacy, name), destination);
+      }
+    }
+    logger.info('Cookie jar moved out of the OneDrive folder');
+  } catch (error) {
+    logger.warn('Could not migrate the old cookie jar', { error: error.message });
+  }
+}
+
 async function main() {
+  migrateBrowserState();
   const { inMemory } = await connectDatabase();
 
   if (config.seedOnStart) {
@@ -61,12 +85,35 @@ async function main() {
     });
   }
 
+  // Move the bot browser out of OneDrive (once): OneDrive locks the cookie
+  // database and was silently invalidating the Amazon login.
+  await retireLegacyProfileChrome().catch(() => false);
+
   const app = createApp();
   startAutomationScheduler();
-  const server = app.listen(config.port, () => {
-    logger.info(`API listening on http://localhost:${config.port} (${config.env})`);
-    logger.info(`Amazon adapter: ${config.amazon.adapter}${config.amazon.adapter === 'mock' ? ' (simulated)' : ''}`);
-  });
+
+  // nodemon can start the new process before Windows has released the old
+  // socket; retrying avoids the "EADDRINUSE" crash that looked like a bug.
+  const listen = (attemptsLeft = 8) =>
+    new Promise((resolve, reject) => {
+      const server = app.listen(config.port, () => resolve(server));
+      server.once('error', (error) => {
+        if (error.code === 'EADDRINUSE' && attemptsLeft > 0) {
+          logger.warn('Port is still held by the previous process; retrying', {
+            port: config.port,
+            attemptsLeft,
+          });
+          setTimeout(() => listen(attemptsLeft - 1).then(resolve, reject), 2_000);
+          return;
+        }
+        reject(error);
+      });
+    });
+
+  const server = await listen();
+
+  logger.info(`API listening on http://localhost:${config.port} (${config.env})`);
+  logger.info(`Amazon adapter: ${config.amazon.adapter}${config.amazon.adapter === 'mock' ? ' (simulated)' : ''}`);
 
   const shutdown = async (signal) => {
     logger.warn(`${signal} received - shutting down`);
@@ -82,6 +129,16 @@ async function main() {
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
+
+process.on('unhandledRejection', (reason) => {
+  const error = reason instanceof Error ? reason : new Error(String(reason));
+  logger.error('Unhandled promise rejection (server kept running)', { error });
+});
+
+process.on('uncaughtException', (error) => {
+  logger.error('Uncaught exception - restarting', { error });
+  process.exit(1);
+});
 
 main().catch((error) => {
   logger.error('Failed to start server', { error });

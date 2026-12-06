@@ -32,11 +32,6 @@ if not exist "server\.env" (
   )
 )
 
-echo Starting API and dashboard...
-echo   Dashboard: http://localhost:5173
-echo   API:       http://localhost:4000
-echo.
-
 REM Free the ports first, so a previous run can never block this one.
 for %%P in (4000 5173) do (
   for /f "tokens=5" %%A in ('netstat -ano ^| findstr /r /c:":%%P .*LISTENING"') do (
@@ -44,11 +39,23 @@ for %%P in (4000 5173) do (
   )
 )
 
+echo Building the dashboard (about 10 seconds)...
+call npm run build
+if errorlevel 1 (
+  echo Build failed. Check the messages above.
+  pause
+  exit /b 1
+)
+
+echo Starting the dashboard on one stable address...
+echo   Dashboard: http://localhost:4000
+echo.
+
 echo Keep this window open. Close it to stop everything.
 echo.
 
-start "" cmd /c "timeout /t 6 >nul & start http://localhost:5173"
-call npm run dev
+start "" cmd /c "timeout /t 4 >nul & start http://localhost:4000"
+call npm start
 
 echo.
 echo Server stopped.

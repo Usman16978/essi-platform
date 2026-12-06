@@ -1,5 +1,6 @@
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { config } from '../../../config/env.js';
 import { logger } from '../../../config/logger.js';
@@ -47,7 +48,15 @@ export function chromeProfileDir() {
   // already there (Chrome must not be running while the bot uses it).
   const custom = process.env.CHROME_USER_DATA_DIR;
   if (custom) return custom;
-  return path.join(config.repoRoot, 'data', 'chrome-profile');
+
+  // Keep the profile OUT of OneDrive. OneDrive continuously syncs and locks the
+  // LevelDB/SQLite files Chrome uses for cookies; that corruption is a classic
+  // cause of a login that "randomly" disappears.
+  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+    return path.join(process.env.LOCALAPPDATA, 'ACC-Automation', 'chrome-profile');
+  }
+
+  return path.join(os.homedir(), '.acc-automation', 'chrome-profile');
 }
 
 export async function isDebugEndpointAlive() {
@@ -72,6 +81,14 @@ export async function spawnChromeWindow(url) {
     '--no-default-browser-check',
     '--start-maximized',
     '--excludeSwitches=enable-automation',
+    // Look and behave like a normal desktop Chrome: no automation banner, no
+    // crash-restore tab (that was the about:blank/accounts.google.com flash),
+    // no first-run search-engine prompt.
+    '--disable-blink-features=AutomationControlled',
+    '--disable-session-crashed-bubble',
+    '--hide-crash-restore-bubble',
+    '--disable-search-engine-choice-screen',
+    '--no-service-autorun',
     url,
   ];
 
@@ -151,6 +168,59 @@ export async function ensureChromeWindow(url) {
   }
 
   return pendingSpawn;
+}
+
+/**
+ * One-time move away from the profile that lived inside OneDrive.
+ *
+ * The old directory is left alone, but a bot Chrome still running it is closed
+ * so the next launch uses the new, non-synced profile. Only Chrome processes
+ * whose command line contains our own legacy path are touched.
+ */
+export async function retireLegacyProfileChrome() {
+  const legacy = path.join(config.repoRoot, 'data', 'chrome-profile');
+  if (path.resolve(legacy) === path.resolve(chromeProfileDir())) return false;
+  if (!(await isDebugEndpointAlive())) return false;
+
+  try {
+    const escaped = legacy.replace(/\\/g, '\\\\');
+    const countScript =
+      "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | " +
+      `Where-Object { $_.CommandLine -like '*${escaped}*' } | Measure-Object | Select-Object -ExpandProperty Count`;
+
+    if (process.platform === 'win32') {
+      const count = Number(
+        String(
+          execFileSync('powershell.exe', ['-NoProfile', '-Command', countScript], {
+            encoding: 'utf8',
+            timeout: 15000,
+          }),
+        ).trim(),
+      );
+      if (!count) return false;
+
+      const script =
+        "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | " +
+        `Where-Object { $_.CommandLine -like '*${escaped}*' } | ` +
+        'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }';
+      execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { stdio: 'ignore', timeout: 15000 });
+    } else {
+      const matches = execFileSync('pgrep', ['-f', legacy], { encoding: 'utf8', timeout: 15000 }).trim();
+      if (!matches) return false;
+      execFileSync('pkill', ['-f', legacy], { stdio: 'ignore', timeout: 15000 });
+    }
+
+    // Let Windows release the debug port before the next launch.
+    for (let wait = 0; wait < 20; wait += 1) {
+      if (!(await isDebugEndpointAlive())) break;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+
+    logger.info('Closed the old OneDrive-hosted bot Chrome; the next launch uses AppData');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** True when any Chrome process is using our dedicated profile directory. */

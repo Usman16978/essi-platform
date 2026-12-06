@@ -83,14 +83,14 @@ export default function AmazonAccountCard() {
   const openBrowser = () =>
     run(
       'open',
-      () => api.post('/amazon/session/browser/open', { marketplace }),
+      () => api.post('/amazon/session/browser/open', { marketplace }, { timeout: 90_000 }),
       'Browser opened. Sign in with the sub-user account, then press "Save session".',
     );
 
   const saveSession = () =>
     run(
       'save',
-      () => api.post('/amazon/session/browser/save', { marketplace }),
+      () => api.post('/amazon/session/browser/save', { marketplace }, { timeout: 90_000 }),
       (response) => {
         const result = response.data.data;
         if (result.creatorConnections === 'ok') {
@@ -109,7 +109,7 @@ export default function AmazonAccountCard() {
   const importCookies = () =>
     run(
       'import',
-      () => api.post('/amazon/session', { marketplace, payload: cookiesText.trim() }),
+      () => api.post('/amazon/session', { marketplace, payload: cookiesText.trim() }, { timeout: 180_000 }),
       (response) => {
         const result = response.data.data;
         const applied = result.appliedToBrowser ? ' Applied to the open browser window too.' : '';
@@ -137,7 +137,9 @@ export default function AmazonAccountCard() {
     setError(null);
     setNotice(null);
     try {
-      const response = await api.post('/amazon/sync', {});
+      // A sync reads three live threads and can take a couple of minutes; the
+      // global 20s timeout made the UI report a failure after a successful sync.
+      const response = await api.post('/amazon/sync', {}, { timeout: 300_000 });
       const result = response.data.data ?? {};
       setNotice(
         `Sync finished - ${result.imported ?? 0} new message(s) from ${result.threads ?? 0} conversation(s). Drafts are ready in Messages.`,

@@ -138,7 +138,7 @@ export default function AmazonPage() {
     setActionError(null);
     setNotice(null);
     try {
-      const response = await api.post('/amazon/sync', {});
+      const response = await api.post('/amazon/sync', {}, { timeout: 300_000 });
       const result = response.data.data;
       setNotice(
         result.simulated

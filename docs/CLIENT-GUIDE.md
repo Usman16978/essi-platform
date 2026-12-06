@@ -16,19 +16,30 @@ Sign in. That login is only for this dashboard — it is separate from Amazon.
 
 ## 2. Connect your Amazon account (one time)
 
-1. Open your own Chrome, signed in to the Amazon account you use for Creator Connections
-2. Install the free **Cookie-Editor** extension, open `advertising.amazon.com`, click **Export → JSON** and copy it
-3. In the dashboard: **Settings → Amazon account → Option 2 (use cookies)** → paste → **Import cookies**
+**Best way — sign in once in the bot window:**
 
-That's it — the bot now reuses your Amazon session. When Amazon signs it out later, repeat the same 30-second export and import. No password is ever shared.
+1. Settings → Amazon account → **Open browser**
+2. A Chrome window opens. Sign in there with the Amazon Ads account (your normal Chrome is untouched)
+3. Press **Save session**
+
+The bot keeps its own Chrome profile on this PC. As long as you leave that window open, it stays
+signed in like a normal browser — you do not have to sign in for every sync.
+
+**Alternative — paste cookies:** export from your own Chrome with **Cookie-Editor → Export → JSON**
+and paste it under **Option 2**. The bot applies them automatically; outdated ones are ignored, so a
+working login is never overwritten.
+
+The two badges tell you the truth at a glance: **Session saved** (cookies stored) and **Browser ready**
+(the window really is signed in). Nothing is shared with anyone.
 
 ---
 
 ## 3. Sync
 
-Left sidebar → **Settings** → **Open connection page** → top-right **Sync now**
+Settings → **Sync inbox now**
 
-The bot reads only the **newest 3 conversations** and stops. It never scrolls your whole inbox.
+A sync reads the **newest 3 conversations** and can take 1–2 minutes — wait for the green message.
+It never scrolls your whole inbox.
 
 ---
 

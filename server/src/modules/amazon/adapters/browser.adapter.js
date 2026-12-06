@@ -214,7 +214,8 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
       // The debug port being alive does not mean the Amazon session is: the
       // window may be sitting on the sign-in page.
       const interactive = getInteractiveStatus();
-      let pageUrl = interactive.running ? interactive.url : null;
+      const liveUrl = interactive.running ? interactive.url : null;
+      let pageUrl = liveUrl && liveUrl !== 'about:blank' ? liveUrl : null;
 
       if (!pageUrl) {
         // Avoid a new CDP connection on every poll: a just-created connection is

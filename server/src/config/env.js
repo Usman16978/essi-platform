@@ -1,4 +1,5 @@
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -6,6 +7,13 @@ import { z } from 'zod';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../../..');
+
+// Runtime data (cookie jar, debug captures) must not live inside OneDrive:
+// its sync process locks files Chrome and this app keep open.
+const userDataRoot =
+  process.platform === 'win32' && process.env.LOCALAPPDATA
+    ? path.join(process.env.LOCALAPPDATA, 'ACC-Automation')
+    : path.join(os.homedir(), '.acc-automation');
 
 // `.env` next to the process (server/.env) wins over the repository-level file.
 dotenv.config();
@@ -153,9 +161,17 @@ export const config = Object.freeze({
   encryptionKey,
   usedDevEncryptionFallback: !env.CREDENTIAL_ENCRYPTION_KEY,
 
-  clientOrigins: env.CLIENT_ORIGIN.split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean),
+  // The single-port start serves the SPA from the API's own port, so that
+  // origin must always be allowed in addition to the configured ones.
+  clientOrigins: [
+    ...new Set([
+      ...env.CLIENT_ORIGIN.split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+      `http://localhost:${env.PORT}`,
+      `http://127.0.0.1:${env.PORT}`,
+    ]),
+  ],
 
   amazon: {
     adapter: env.AMAZON_ADAPTER,
@@ -192,8 +208,8 @@ export const config = Object.freeze({
     timeoutMs: env.BROWSER_TIMEOUT_MS,
     marketplace: env.AMAZON_MARKETPLACE.toUpperCase(),
     creatorConnectionsUrl: env.AMAZON_CREATOR_CONNECTIONS_URL || undefined,
-    stateDir: env.BROWSER_STATE_DIR ? path.resolve(env.BROWSER_STATE_DIR) : path.join(repoRoot, 'data', 'browser-state'),
-    debugDir: env.BROWSER_DEBUG_DIR ? path.resolve(env.BROWSER_DEBUG_DIR) : path.join(repoRoot, 'data', 'browser-debug'),
+    stateDir: env.BROWSER_STATE_DIR ? path.resolve(env.BROWSER_STATE_DIR) : path.join(userDataRoot, 'browser-state'),
+    debugDir: env.BROWSER_DEBUG_DIR ? path.resolve(env.BROWSER_DEBUG_DIR) : path.join(userDataRoot, 'browser-debug'),
   },
 });
 
