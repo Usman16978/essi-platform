@@ -30,11 +30,17 @@ export const requireAuth = asyncHandler(async (req, _res, next) => {
   }
 
   const user = await User.findById(payload.sub).select('name email role status lastLoginAt createdAt');
-  if (!user || user.status !== 'active') {
+
+  // Self-healing: if the database was reset (in-memory dev DB), the token's id
+  // no longer exists but the same email should keep the session alive.
+  const resolved =
+    user ?? (payload.email ? await User.findOne({ email: payload.email }).select('name email role status lastLoginAt createdAt') : null);
+
+  if (!resolved || resolved.status !== 'active') {
     throw ApiError.unauthorized('This account is no longer active.', { code: 'ACCOUNT_INACTIVE' });
   }
 
-  req.user = user;
+  req.user = resolved;
   req.auth = { token, payload };
   next();
 });

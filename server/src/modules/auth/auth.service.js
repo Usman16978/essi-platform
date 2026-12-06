@@ -85,10 +85,15 @@ export async function register({ name, email, password, req }) {
   return { user: user.toJSON(), token: issueSession(user) };
 }
 
-export function issueSession(user) {  return jwt.sign({ sub: String(user._id), role: user.role, name: user.name }, config.auth.jwtSecret, {
-    expiresIn: config.auth.jwtExpiresIn,
-    issuer: 'acc-automation-platform',
-  });
+export function issueSession(user) {
+  return jwt.sign(
+    { sub: String(user._id), role: user.role, name: user.name, email: user.email },
+    config.auth.jwtSecret,
+    {
+      expiresIn: config.auth.jwtExpiresIn,
+      issuer: 'acc-automation-platform',
+    },
+  );
 }
 
 export function setSessionCookie(res, token) {

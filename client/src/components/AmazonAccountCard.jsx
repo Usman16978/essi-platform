@@ -45,7 +45,9 @@ export default function AmazonAccountCard() {
         brandName: settingsResponse.data.data.brandName ?? '',
       });
     } catch (requestError) {
-      setError(requestError.message);
+      // 401 = "please sign in again"; the auth layer redirects, so don't paint it
+      // as an Amazon connection problem.
+      if (requestError.status !== 401) setError(requestError.message);
     }
   };
 
