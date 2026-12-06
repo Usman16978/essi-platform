@@ -3,7 +3,7 @@ import { logger } from '../../../config/logger.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import { creatorConnectionsUrl, resolveFirst, sellerCentralUrl, SIGN_IN_MARKERS } from './selectors.js';
 import { getInboxRuntimeConfig } from './runtime-config.js';
-import { loadPlaywright, launchChromium, readSessionState, writeSessionState } from './session.js';
+import { loadPlaywright, launchChromium, writeSessionState } from './session.js';
 import {
   debugEndpoint,
   ensureChromeWindow,
@@ -134,27 +134,14 @@ export async function startInteractiveSession(marketplace = config.amazon.market
     );
   }
 
-  const context = browser.contexts()[0] ?? (await browser.newContext({ viewport: null, locale: 'en-US' }));
   const existing = context.pages().find((page) => page.url().includes('sellercentral'));
   const page = existing ?? context.pages()[0] ?? (await context.newPage());
 
-  // Hydrate the window with the session that was imported/saved earlier, so
-  // "Open browser" lands on the signed-in account instead of the sign-up page.
-  const stored = await readSessionState(market).catch(() => null);
-  if (stored?.cookies?.length) {
-    try {
-      await context.addCookies(stored.cookies);
-      logger.info('Loaded stored Seller Central cookies into the browser window', {
-        marketplace: market,
-        cookies: stored.cookies.length,
-      });
-    } catch (error) {
-      logger.warn('Stored cookies could not be applied to the browser window', { error: error.message });
-    }
+  // Never overwrite the live session: the profile keeps the login exactly like a
+  // normal Chrome. Stored cookies are only used by the background adapter.
+  if (!page.url() || page.url() === 'about:blank') {
+    await page.goto(target, { waitUntil: 'domcontentloaded' }).catch(() => {});
   }
-
-  // Reload so the newly added cookies take effect on the current tab.
-  await page.goto(target, { waitUntil: 'domcontentloaded' }).catch(() => {});
 
   session = { browser, context, page, marketplace: market, startedAt: new Date(), persistent };
 
@@ -174,7 +161,7 @@ export async function startInteractiveSession(marketplace = config.amazon.market
     } catch {
       // Session may be mid-navigation; the next tick will retry.
     }
-  }, 60_000);
+  }, 300_000);
   persistTimer.unref?.();
   session.persistTimer = persistTimer;
 

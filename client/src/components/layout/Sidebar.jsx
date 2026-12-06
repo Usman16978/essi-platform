@@ -4,7 +4,6 @@ import {
   LayoutDashboard,
   MessageSquare,
   PackageSearch,
-  PlugZap,
   Settings,
   ShoppingBag,
   Users,
@@ -19,7 +18,6 @@ export const NAV_SECTIONS = [
       { to: '/app/overview', label: 'Overview', icon: LayoutDashboard },
       { to: '/app/creators', label: 'Creators', icon: Users },
       { to: '/app/messages', label: 'Messages', icon: MessageSquare },
-      { to: '/app/amazon', label: 'Amazon Sync', icon: PlugZap },
     ],
   },
   {
