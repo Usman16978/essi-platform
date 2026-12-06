@@ -17,7 +17,7 @@ import {
 } from '../browser/selectors.js';
 import { captureDebugArtifacts, hasSessionState, withPage } from '../browser/session.js';
 import { withLivePage, hasLiveBrowser } from '../browser/live.js';
-import { getInteractiveStatus } from '../browser/interactive.js';
+import { getLivePageSnapshot, isCaptchaText } from '../browser/interactive.js';
 import { getInboxRuntimeConfig } from '../browser/runtime-config.js';
 
 /**
@@ -212,10 +212,15 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
       }
 
       // The debug port being alive does not mean the Amazon session is: the
-      // window may be sitting on the sign-in page.
-      const interactive = getInteractiveStatus();
-      const liveUrl = interactive.running ? interactive.url : null;
-      let pageUrl = liveUrl && liveUrl !== 'about:blank' ? liveUrl : null;
+      // window may be on the sign-in page or on a CAPTCHA.
+      let pageUrl = null;
+      let pageBody = '';
+
+      const snap = await getLivePageSnapshot().catch(() => null);
+      if (snap?.url && snap.url !== 'about:blank') {
+        pageUrl = snap.url;
+        pageBody = snap.body ?? '';
+      }
 
       if (!pageUrl) {
         // Avoid a new CDP connection on every poll: a just-created connection is
@@ -223,12 +228,24 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
         if (!lastProbe.value || Date.now() - lastProbe.at > 15_000) {
           const view = await withLivePage(marketplace, async (page) => ({
             url: page.url(),
+            body: (await page.locator('body').innerText().catch(() => '')).slice(0, 3_000),
           })).catch(() => null);
           pageUrl = view?.url ?? null;
-          lastProbe = { at: Date.now(), value: { pageUrl } };
+          pageBody = view?.body ?? '';
+          lastProbe = { at: Date.now(), value: { pageUrl, pageBody } };
         } else {
           pageUrl = lastProbe.value.pageUrl;
+          pageBody = lastProbe.value.pageBody ?? '';
         }
+      }
+
+      if (isCaptchaText(pageBody) || /validatecaptcha|\/errors\//i.test(pageUrl ?? '')) {
+        return {
+          ok: false,
+          latencyMs: Date.now() - started,
+          detail:
+            'Amazon asked for a CAPTCHA after the cookies were applied. Solve it once in the browser window, then press "Save session".',
+        };
       }
 
       if (pageUrl && /\/ap\/signin|amazon\.com\/signin|signin\?/i.test(pageUrl)) {

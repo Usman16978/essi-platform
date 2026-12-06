@@ -194,7 +194,11 @@ export default function AmazonAccountCard() {
             </Badge>
           )}
           <Badge tone={health?.ok ? 'success' : 'warning'} dot>
-            {health?.ok ? 'Browser ready' : 'Browser needs sign-in'}
+            {health?.ok
+              ? 'Browser ready'
+              : /captcha/i.test(health?.detail ?? '')
+                ? 'CAPTCHA needed'
+                : 'Browser needs sign-in'}
           </Badge>
           <Badge tone="neutral">{marketplace}</Badge>
           {session?.expiresAt && (
@@ -208,11 +212,15 @@ export default function AmazonAccountCard() {
           )}
         </div>
 
-        {session?.hasSession && health && !health.ok && (
+        {health && !health.ok && (
           <p className="text-[11px] leading-relaxed text-ink-muted">
-            Your cookies are saved. Press <b>Sync inbox now</b> and the bot applies them to its window
-            automatically. If Amazon has expired them, sign in once in the browser window and press{' '}
-            <b>Save session</b>.
+            {health.detail}
+            {session?.hasSession && !/captcha/i.test(health.detail ?? '') && (
+              <>
+                {' '}
+                Your cookies are saved - press <b>Sync inbox now</b> and the bot applies them automatically.
+              </>
+            )}
           </p>
         )}
 

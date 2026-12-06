@@ -174,6 +174,27 @@ async function isOnSignInPage(page) {
   return Boolean(marker);
 }
 
+const CAPTCHA_MARKERS =
+  /enter the characters you see below|type the characters you see|amazon captcha|robot check|verify you are a human|api-services-support@amazon\.com/i;
+
+export function isCaptchaText(text) {
+  return CAPTCHA_MARKERS.test(String(text ?? ''));
+}
+
+async function isOnCaptchaPage(page) {
+  if (/validatecaptcha|\/errors\//i.test(page.url())) return true;
+  const body = (await page.locator('body').innerText().catch(() => '')).slice(0, 3_000);
+  return isCaptchaText(body);
+}
+
+/** URL + visible text of the live window, without opening a new connection. */
+export async function getLivePageSnapshot() {
+  if (!session?.page) return null;
+  const url = session.page.url();
+  const body = (await session.page.locator('body').innerText().catch(() => '')).slice(0, 3_000);
+  return { url, body };
+}
+
 /**
  * Applies the saved cookie jar to the live window, but **only** when that
  * window is actually showing Amazon's sign-in page. Injecting into a
@@ -221,14 +242,28 @@ export async function hydrateLiveWindow(marketplace, cookieOverride) {
     await new Promise((resolve) => setTimeout(resolve, 2_500));
   }
 
+  // Amazon sometimes answers a cookie replay with a CAPTCHA instead of the
+  // console. Re-injecting cannot solve that - the seller has to solve it once.
+  if (await isOnCaptchaPage(page)) {
+    return { hydrated: false, reason: 'captcha' };
+  }
+
   if (!(await isOnSignInPage(page))) {
     return { hydrated: false, reason: 'already-signed-in' };
   }
 
   try {
+    // Inject on a neutral page, then navigate. Adding cookies while Amazon is
+    // already loaded looks like a session being swapped mid-request and is a
+    // strong bot signal (the same reason Cookie-Editor imports get challenged).
+    await page.goto('about:blank').catch(() => {});
     await context.addCookies(stored.cookies);
     await page.goto(liveTarget(market), { waitUntil: 'domcontentloaded' }).catch(() => {});
     await new Promise((resolve) => setTimeout(resolve, 3_500));
+
+    if (await isOnCaptchaPage(page)) {
+      return { hydrated: false, reason: 'captcha' };
+    }
 
     if (await isOnSignInPage(page)) {
       return { hydrated: false, reason: 'cookies-expired' };
@@ -304,6 +339,13 @@ export async function saveInteractiveSession(marketplace) {
   // seller and served no purpose.
   const page = live.page;
   await page.waitForLoadState('domcontentloaded').catch(() => {});
+
+  if (await isOnCaptchaPage(page)) {
+    throw ApiError.conflict(
+      'Amazon is showing a CAPTCHA in the browser window. Solve it there once, then press "Save session" again.',
+      { code: 'CAPTCHA_REQUIRED' },
+    );
+  }
 
   const signInForm = await resolveFirst(page, SIGN_IN_MARKERS, { timeout: 1_000 });
   let loggedIn = !signInForm && (await isLoggedInPage(page));
