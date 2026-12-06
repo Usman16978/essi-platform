@@ -248,10 +248,10 @@ export default function AmazonAccountCard() {
           <>
             {/* Method 1 — browser sign-in */}
             <div className="rounded-xl border border-line p-4">
-              <p className="text-xs font-semibold text-ink">Option 1 — sign in with a browser</p>
+              <p className="text-xs font-semibold text-ink">Option 1 — sign in once in the browser (recommended)</p>
               <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
                 {chromeAvailable
-                  ? 'Easiest: leave this window open and paste your Amazon cookies in Option 2 below. If you prefer signing in inside the bot, press "Open browser", sign in there, then press "Save session".'
+                  ? 'Press "Open browser", sign in once with the email / password / verification code, then press "Save session". The bot reuses this same Chrome window and profile, so it stays logged in like a normal browser. Keep the window open.'
                   : 'This server has no Chrome installed, so a browser window cannot be opened here. Run the platform on your own machine or VPS (where Chrome exists) for live sync.'}
               </p>
 
@@ -287,7 +287,8 @@ export default function AmazonAccountCard() {
 
               {browser?.running && (
                 <p className="mt-2 text-[11px] text-ink-soft">
-                  Browser is open. Sign in with the sub-user, then press "Save session".
+                  Browser is open. Sign in once, then press "Save session". Leave the window open - the
+                  same window is reused for every sync.
                 </p>
               )}
             </div>
@@ -296,9 +297,10 @@ export default function AmazonAccountCard() {
             <div className="rounded-xl border border-line p-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold text-ink">Option 2 — use cookies</p>
+                  <p className="text-xs font-semibold text-ink">Option 2 — use cookies (optional / backup)</p>
                   <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                    Already signed in on another device? Export the cookies as JSON and paste them here.
+                    Only if you cannot sign in above. Amazon often asks for a CAPTCHA when cookies are
+                    imported into a new browser, so the sign-in in Option 1 is the reliable way.
                   </p>
                 </div>
                 <Button variant="ghost" size="sm" onClick={() => setShowCookies((value) => !value)}>
