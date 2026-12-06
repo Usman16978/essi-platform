@@ -5,7 +5,8 @@ import { connectDatabase, disconnectDatabase } from './config/db.js';
 import { seedDatabase, clearDemoContent, ensureAdminUser, seedTemplatesOnly } from './db/seed/index.js';
 import { ActivityLog } from './db/models/index.js';
 import { startAutomationScheduler, stopAutomationScheduler } from './modules/automation/scheduler.js';
-import { loadAmazonRuntimeConfig } from './modules/amazon/amazon.service.js';
+import { loadAmazonRuntimeConfig, ensureConnection } from './modules/amazon/amazon.service.js';
+import { hasSessionState } from './modules/amazon/browser/session.js';
 
 async function main() {
   const { inMemory } = await connectDatabase();
@@ -51,6 +52,14 @@ async function main() {
   await loadAmazonRuntimeConfig().catch((error) => {
     logger.warn('Could not load Amazon runtime settings', { error: error.message });
   });
+
+  // A stored session means the account is linked; make sure the connection row
+  // exists so Sync works without pressing "Connect account" again.
+  if (await hasSessionState(config.amazon.marketplace).catch(() => false)) {
+    await ensureConnection().catch((error) => {
+      logger.warn('Could not create the Amazon connection row', { error: error.message });
+    });
+  }
 
   const app = createApp();
   startAutomationScheduler();

@@ -91,8 +91,7 @@ export async function draftWithAI(input) {
       body: JSON.stringify({
         model: config.ai.model,
         temperature: 0.3,
-        max_tokens: 350,
-        response_format: { type: 'json_object' },
+        max_tokens: 700,
         messages: buildPrompt(input),
       }),
       signal: controller.signal,
@@ -104,8 +103,15 @@ export async function draftWithAI(input) {
 
     const payload = await response.json();
     usage.calls += 1;
-    const raw = payload?.choices?.[0]?.message?.content ?? '';
-    const parsed = JSON.parse(raw);
+
+    const raw = String(payload?.choices?.[0]?.message?.content ?? '');
+
+    // Models sometimes wrap JSON in prose or code fences - take the first object.
+    const start = raw.indexOf('{');
+    const end = raw.lastIndexOf('}');
+    if (start === -1 || end <= start) throw new Error('AI did not return JSON');
+
+    const parsed = JSON.parse(raw.slice(start, end + 1));
 
     const draft = String(parsed.draft ?? '').trim();
     if (!draft) throw new Error('AI returned an empty draft');

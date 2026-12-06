@@ -71,14 +71,26 @@ export async function runAutomationPass({ trigger = 'scheduled' } = {}) {
       }
     }
 
-    const candidates = await Message.find({
+    const pending = await Message.find({
       direction: 'inbound',
       status: { $in: CANDIDATE_STATUSES },
     })
-      .sort({ occurredAt: 1 })
-      .limit(BATCH_LIMIT)
-      .select('_id body draft status')
+      .sort({ occurredAt: -1 })
+      .limit(BATCH_LIMIT * 4)
+      .select('_id body draft status conversation occurredAt')
       .lean();
+
+    // Only the newest message per conversation gets a draft - otherwise one
+    // creator with several messages would receive several different replies.
+    const seenConversations = new Set();
+    const candidates = pending
+      .filter((message) => {
+        const key = String(message.conversation);
+        if (seenConversations.has(key)) return false;
+        seenConversations.add(key);
+        return true;
+      })
+      .slice(0, BATCH_LIMIT);
 
     let drafted = 0;
     let manualReview = 0;

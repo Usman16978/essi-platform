@@ -18,6 +18,7 @@ import {
 } from './browser/interactive.js';
 import { setInboxRuntimeConfig, getInboxRuntimeConfig } from './browser/runtime-config.js';
 import { findChromeExecutable } from './browser/chrome-process.js';
+import { hasLiveBrowser } from './browser/live.js';
 export async function getAmazonStatus() {
   const connection = await AmazonConnection.findOne({ isActive: true }).lean();
 
@@ -121,13 +122,42 @@ export async function disconnectAccount(req) {
   return { disconnected: true };
 }
 
-export async function syncConnection(req) {  const connection = await AmazonConnection.findOne({ isActive: true });
-  if (!connection) {
-    throw ApiError.conflict('Connect an Amazon account before syncing.', { code: 'NOT_CONNECTED' });
-  }
+/** Creates (or refreshes) the single active connection row for this deployment. */
+export async function ensureConnection(marketplace = config.amazon.marketplace) {
+  const market = String(marketplace ?? config.amazon.marketplace).toUpperCase();
 
+  return AmazonConnection.findOneAndUpdate(
+    { marketplace: market, isActive: true },
+    {
+      $setOnInsert: {
+        marketplace: market,
+        label: 'Seller Central (sub-user)',
+        connectedAt: new Date(),
+      },
+      $set: {
+        mode: config.amazon.adapter,
+        status: 'connected',
+        lastError: undefined,
+        capabilities: getAmazonAdapter().capabilities ?? [],
+      },
+    },
+    { new: true, upsert: true, setDefaultsOnInsert: true },
+  );
+}
+
+export async function syncConnection(req) {
+  const connection = await ensureConnection();
   const adapter = getAmazonAdapter();
   const now = new Date();
+
+  // One click should be enough: if the sign-in window is not open but a session
+  // is stored, open it (with the stored cookies) before syncing.
+  if (config.amazon.adapter === 'browser' && !(await hasLiveBrowser())) {
+    await startInteractiveSession(config.amazon.marketplace).catch((error) => {
+      logger.warn('Could not open the sync window automatically', { error: error.message });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
 
   try {
     const health = await adapter.healthCheck();
@@ -295,14 +325,8 @@ export async function importBrowserSession({ marketplace, payload }, req) {
   const appliedToBrowser = await applyCookiesToInteractive(state.cookies);
 
   // Keep the stored connection aligned with the active adapter so a sync works
-  // straight after the cookies are imported.
-  const connection = await AmazonConnection.findOne({ isActive: true });
-  if (connection) {
-    connection.mode = config.amazon.adapter;
-    connection.status = 'connected';
-    connection.lastError = undefined;
-    await connection.save();
-  }
+  // straight after the cookies are imported (created if it does not exist yet).
+  await ensureConnection(market);
 
   await recordActivity({
     action: ACTIVITY_ACTIONS.AMAZON_SESSION_IMPORTED,
@@ -369,14 +393,7 @@ export async function openSessionBrowser({ marketplace } = {}, req) {
 export async function saveSessionBrowser({ marketplace } = {}, req) {
   assertLiveAdapter();
   const result = await saveInteractiveSession(marketplace);
-
-  const connection = await AmazonConnection.findOne({ isActive: true });
-  if (connection) {
-    connection.mode = config.amazon.adapter;
-    connection.status = 'connected';
-    connection.lastError = undefined;
-    await connection.save();
-  }
+  await ensureConnection(result.marketplace);
 
   await recordActivity({
     action: ACTIVITY_ACTIONS.AMAZON_SESSION_IMPORTED,
