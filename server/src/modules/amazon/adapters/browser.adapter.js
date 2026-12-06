@@ -17,6 +17,7 @@ import {
 } from '../browser/selectors.js';
 import { captureDebugArtifacts, hasSessionState, withPage } from '../browser/session.js';
 import { withLivePage, hasLiveBrowser } from '../browser/live.js';
+import { getInteractiveStatus } from '../browser/interactive.js';
 import { getInboxRuntimeConfig } from '../browser/runtime-config.js';
 
 /**
@@ -32,6 +33,9 @@ import { getInboxRuntimeConfig } from '../browser/runtime-config.js';
  */
 
 const MESSAGE_LIMIT = 40;
+
+/** Short-lived cache for the live-window sign-in probe (status is polled often). */
+let lastProbe = { at: 0, value: null };
 
 /** Resolved Creator Connections URL per marketplace (discovered once per process). */
 const creatorConnectionsCache = new Map();
@@ -208,13 +212,25 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
       }
 
       // The debug port being alive does not mean the Amazon session is: the
-      // window may be sitting on the sign-in page. Report that clearly so the
-      // dashboard never claims "connected" when it is not.
-      const view = await withLivePage(marketplace, async (page) => ({
-        url: page.url(),
-      })).catch(() => null);
+      // window may be sitting on the sign-in page.
+      const interactive = getInteractiveStatus();
+      let pageUrl = interactive.running ? interactive.url : null;
 
-      if (view && /\/ap\/signin|amazon\.com\/signin|signin\?/i.test(view.url)) {
+      if (!pageUrl) {
+        // Avoid a new CDP connection on every poll: a just-created connection is
+        // kept and reused by hydrateLiveWindow/sync.
+        if (!lastProbe.value || Date.now() - lastProbe.at > 15_000) {
+          const view = await withLivePage(marketplace, async (page) => ({
+            url: page.url(),
+          })).catch(() => null);
+          pageUrl = view?.url ?? null;
+          lastProbe = { at: Date.now(), value: { pageUrl } };
+        } else {
+          pageUrl = lastProbe.value.pageUrl;
+        }
+      }
+
+      if (pageUrl && /\/ap\/signin|amazon\.com\/signin|signin\?/i.test(pageUrl)) {
         return {
           ok: false,
           latencyMs: Date.now() - started,

@@ -13,6 +13,7 @@ import {
   applyCookiesToInteractive,
   closeInteractiveSession,
   getInteractiveStatus,
+  hydrateLiveWindow,
   saveInteractiveSession,
   startInteractiveSession,
   verifyState,
@@ -161,6 +162,12 @@ export async function syncConnection(req) {
   }
 
   try {
+    // If the window is sitting on Amazon's sign-in page, apply the saved cookie
+    // jar once. A one-time cookie import then keeps working across restarts.
+    if (config.amazon.adapter === 'browser') {
+      await hydrateLiveWindow(config.amazon.marketplace).catch(() => null);
+    }
+
     const health = await adapter.healthCheck();
 
     // A dead/expired window fails every thread read anyway; stop here with the
@@ -333,7 +340,7 @@ export async function importBrowserSession({ marketplace, payload }, req) {
   await writeSessionState(market, state);
 
   // Keep an already-open sign-in window in sync with the imported cookies.
-  const appliedToBrowser = await applyCookiesToInteractive(state.cookies);
+  const appliedToBrowser = await applyCookiesToInteractive(state.cookies, market);
 
   // Keep the stored connection aligned with the active adapter so a sync works
   // straight after the cookies are imported (created if it does not exist yet).

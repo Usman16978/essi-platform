@@ -20,6 +20,7 @@ export default function AmazonAccountCard() {
 
   const [session, setSession] = useState(null);
   const [browser, setBrowser] = useState(null);
+  const [health, setHealth] = useState(null);
   const [demoMode, setDemoMode] = useState(false);
   const [chromeAvailable, setChromeAvailable] = useState(true);
   const [cookiesText, setCookiesText] = useState('');
@@ -40,6 +41,7 @@ export default function AmazonAccountCard() {
       ]);
       setSession(sessionResponse.data.data);
       setBrowser(browserResponse.data.data);
+      setHealth(statusResponse.data.data?.health ?? null);
       setDemoMode(Boolean(statusResponse.data.data?.isMock));
       setChromeAvailable(statusResponse.data.data?.browserAvailable !== false);
       setSettingsForm({
@@ -182,16 +184,19 @@ export default function AmazonAccountCard() {
         <div className="flex flex-wrap items-center gap-2">
           {session?.hasSession ? (
             <Badge tone="success" dot>
-              Connected · {session.cookies} cookie(s)
+              Session saved · {session.cookies} cookie(s)
             </Badge>
           ) : (
             <Badge tone="warning" dot>
-              Not connected
+              No saved session
             </Badge>
           )}
+          <Badge tone={health?.ok ? 'success' : 'warning'} dot>
+            {health?.ok ? 'Browser ready' : 'Browser needs sign-in'}
+          </Badge>
           <Badge tone="neutral">{marketplace}</Badge>
           {session?.expiresAt && (
-            <span className="text-[11px] text-ink-soft">Expires {formatDateTime(session.expiresAt)}</span>
+            <span className="text-[11px] text-ink-soft">Cookies valid to {formatDateTime(session.expiresAt)}</span>
           )}
           {isOwner && (
             <Button size="sm" onClick={syncNow} loading={busy === 'sync'} className="ml-auto">
@@ -200,6 +205,14 @@ export default function AmazonAccountCard() {
             </Button>
           )}
         </div>
+
+        {session?.hasSession && health && !health.ok && (
+          <p className="text-[11px] leading-relaxed text-ink-muted">
+            Your cookies are saved. Press <b>Sync inbox now</b> and the bot applies them to its window
+            automatically. If Amazon has expired them, sign in once in the browser window and press{' '}
+            <b>Save session</b>.
+          </p>
+        )}
 
         {notice && (
           <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-800">

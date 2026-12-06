@@ -55,6 +55,18 @@ export function createApp() {
     next();
   });
 
+  // Dashboard data changes constantly (sync state, session status, drafts).
+  // Cached 304s were making the UI show yesterday's "not connected" answer.
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+    // Ignore conditional headers so Express never answers with a cached 304.
+    delete req.headers['if-none-match'];
+    delete req.headers['if-modified-since'];
+    next();
+  });
+
   app.use('/api', apiLimiter, apiRoutes);
 
   // Single-service deployment (Render): serve the built dashboard from the same

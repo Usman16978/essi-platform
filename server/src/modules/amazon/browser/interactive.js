@@ -105,73 +105,167 @@ async function attachOverCdp() {
   return chromium.connectOverCDP(debugEndpoint());
 }
 
+/**
+ * Attaches to the dedicated Chrome window if it is open. Used after an API
+ * restart, when the in-memory session object is gone but the window (and its
+ * login) is still there.
+ */
+async function attachLiveSession(marketplace) {
+  if (session) return session;
+
+  if (!(await isDebugEndpointAlive())) return null;
+
+  const market = String(marketplace ?? config.amazon.marketplace).toUpperCase();
+  const browser = await attachOverCdp();
+  const context =
+    browser.contexts()[0] ?? (await browser.newContext({ viewport: null, locale: 'en-US' }));
+
+  const pages = context.pages().filter((page) => !page.isClosed());
+  const page =
+    pages.find((item) => item.url().includes('advertising.amazon.com')) ??
+    pages.find((item) => item.url().includes('sellercentral')) ??
+    pages[0] ??
+    (await context.newPage());
+
+  session = { browser, context, page, marketplace: market, startedAt: new Date(), persistent: true };
+
+  browser.on('disconnected', () => {
+    session = null;
+  });
+
+  startPersistTimer(session, market);
+  return session;
+}
+
+function startPersistTimer(liveSession, market) {
+  if (liveSession.persistTimer) return;
+
+  const AUTH_COOKIE = /^(at-main|sess-at-main|x-main|session-token|session-id|sst-main)$/i;
+
+  const persistTimer = setInterval(async () => {
+    try {
+      // Never overwrite the saved jar with a signed-out window. This is the
+      // one thing that silently destroyed a working session before.
+      if (!liveSession.page || (await isOnSignInPage(liveSession.page))) return;
+
+      const state = await liveSession.context.storageState();
+      const hasAuth = state.cookies?.some((cookie) => AUTH_COOKIE.test(cookie.name));
+      if (hasAuth) await writeSessionState(market, state);
+    } catch {
+      // Session may be mid-navigation; the next tick will retry.
+    }
+  }, 300_000);
+  persistTimer.unref?.();
+  liveSession.persistTimer = persistTimer;
+}
+
+function liveTarget(market) {
+  const runtime = getInboxRuntimeConfig();
+  return (
+    runtime.creatorConnectionsUrl ||
+    config.browser.creatorConnectionsUrl ||
+    sellerCentralUrl('/', market)
+  );
+}
+
+async function isOnSignInPage(page) {
+  if (isSignInUrl(page.url())) return true;
+  const marker = await resolveFirst(page, SIGN_IN_MARKERS, { timeout: 800 }).catch(() => null);
+  return Boolean(marker);
+}
+
+/**
+ * Applies the saved cookie jar to the live window, but **only** when that
+ * window is actually showing Amazon's sign-in page. Injecting into a
+ * signed-in window is what replaced a fresh rolling session with an older one
+ * and signed the seller out.
+ *
+ * @returns {{hydrated: boolean, reason: string}}
+ */
+const hydrateAttempts = new Map();
+
+export async function hydrateLiveWindow(marketplace, cookieOverride) {
+  const market = String(marketplace ?? config.amazon.marketplace).toUpperCase();
+
+  // Automatic calls (sync, status) retry at most once a minute; an explicit
+  // cookie import always runs.
+  if (!cookieOverride?.length) {
+    const last = hydrateAttempts.get(market) ?? 0;
+    if (Date.now() - last < 60_000) return { hydrated: false, reason: 'throttled' };
+    hydrateAttempts.set(market, Date.now());
+  } else {
+    hydrateAttempts.delete(market);
+  }
+
+  const stored = cookieOverride?.length
+    ? { cookies: cookieOverride }
+    : await readSessionState(market).catch(() => null);
+
+  if (!stored?.cookies?.length) return { hydrated: false, reason: 'no-saved-session' };
+
+  const live = await attachLiveSession(market).catch(() => null);
+  if (!live) return { hydrated: false, reason: 'no-browser' };
+
+  const { page, context } = live;
+
+  await page.waitForLoadState('domcontentloaded').catch(() => {});
+
+  if (!(await isOnSignInPage(page))) {
+    return { hydrated: false, reason: 'already-signed-in' };
+  }
+
+  try {
+    await context.addCookies(stored.cookies);
+    await page.goto(liveTarget(market), { waitUntil: 'domcontentloaded' }).catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+
+    if (await isOnSignInPage(page)) {
+      return { hydrated: false, reason: 'cookies-expired' };
+    }
+
+    logger.info('Saved cookies signed the live window in', { marketplace: market });
+    return { hydrated: true, reason: 'ok' };
+  } catch (error) {
+    logger.warn('Saved cookies could not be applied to the live window', { error: error.message });
+    return { hydrated: false, reason: 'apply-failed' };
+  }
+}
+
 export async function startInteractiveSession(marketplace = config.amazon.marketplace) {
   const market = String(marketplace ?? config.amazon.marketplace).toUpperCase();
   if (session) return getInteractiveStatus();
 
-  const runtime = getInboxRuntimeConfig();
-  const target =
-    runtime.creatorConnectionsUrl || config.browser.creatorConnectionsUrl || sellerCentralUrl('/', market);
-  let browser = null;
-  let persistent = false;
+  const target = liveTarget(market);
 
-  if (await isDebugEndpointAlive()) {
-    browser = await attachOverCdp();
-    persistent = true;
-  } else {
+  if (!(await isDebugEndpointAlive())) {
     const ready = await ensureChromeWindow(target);
-
-    if (ready) {
-      browser = await attachOverCdp();
-      persistent = true;
+    if (!ready) {
+      throw ApiError.conflict(
+        'The sign-in window could not start. Wait a few seconds and press "Open browser" again - the bot only reuses its own Chrome profile, your normal Chrome stays untouched.',
+        { code: 'CHROME_NOT_STARTED' },
+      );
     }
   }
 
-  if (!browser) {
+  const live = await attachLiveSession(market);
+  if (!live) {
     throw ApiError.conflict(
-      'The sign-in window could not start. Wait a few seconds and press "Open browser" again - the bot only reuses its own Chrome profile, your normal Chrome stays untouched.',
+      'The sign-in window could not be attached. Wait a few seconds and press "Open browser" again.',
       { code: 'CHROME_NOT_STARTED' },
     );
   }
 
-  const context = browser.contexts()[0] ?? (await browser.newContext({ viewport: null, locale: 'en-US' }));
-  const existing = context.pages().find((page) => page.url().includes('sellercentral'));
-  const page = existing ?? context.pages()[0] ?? (await context.newPage());
+  const { context, page } = live;
 
   if (!page.url() || page.url() === 'about:blank') {
     await page.goto(target, { waitUntil: 'domcontentloaded' }).catch(() => {});
   }
 
-  // The profile keeps the login exactly like a normal Chrome. Stored cookies are
-  // only hydrated when the window is actually on a sign-in page - injecting them
-  // into an already-signed-in window used to replace a fresh rolling session
-  // with an older one and signed the seller out.
-  const onSignInPage = async () => {
-    if (isSignInUrl(page.url())) return true;
-    const marker = await resolveFirst(page, SIGN_IN_MARKERS, { timeout: 600 }).catch(() => null);
-    return Boolean(marker);
-  };
+  // The profile keeps the login exactly like a normal Chrome. Saved cookies are
+  // only applied when the window is on the sign-in page.
+  await hydrateLiveWindow(market).catch(() => null);
 
-  if (await onSignInPage()) {
-    const stored = await readSessionState(market).catch(() => null);
-    if (stored?.cookies?.length) {
-      try {
-        await context.addCookies(stored.cookies);
-        await page.goto(target, { waitUntil: 'domcontentloaded' }).catch(() => {});
-        logger.info('Hydrated the sign-in window from the stored session', {
-          marketplace: market,
-          cookies: stored.cookies.length,
-        });
-      } catch (error) {
-        logger.warn('Stored cookies could not be applied to the sign-in window', { error: error.message });
-      }
-    }
-  }
-
-  session = { browser, context, page, marketplace: market, startedAt: new Date(), persistent };
-
-  // Keep the page looking like a normal browser session and never let an
-  // Amazon hiccup lose the stored cookies: state is flushed every minute.
+  // Keep the page looking like a normal browser session.
   await context
     .addInitScript(() => {
       Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
@@ -179,38 +273,25 @@ export async function startInteractiveSession(marketplace = config.amazon.market
     })
     .catch(() => {});
 
-  const persistTimer = setInterval(async () => {
-    try {
-      const state = await context.storageState();
-      await writeSessionState(market, state);
-    } catch {
-      // Session may be mid-navigation; the next tick will retry.
-    }
-  }, 300_000);
-  persistTimer.unref?.();
-  session.persistTimer = persistTimer;
-
-  // Only a Playwright-owned browser emits 'disconnected'; a CDP browser may stay
-  // alive after the API restarts, which is exactly what we want.
-  browser.on('disconnected', () => {
-    session = null;
-  });
-
-  logger.info('Interactive Seller Central session opened', { marketplace: market, persistent });
+  logger.info('Interactive Seller Central session opened', { marketplace: market, persistent: true });
   return getInteractiveStatus();
 }
 
 export async function saveInteractiveSession(marketplace) {
-  if (!session) {
-    throw ApiError.conflict('Open the browser and sign in first.', { code: 'BROWSER_NOT_OPEN' });
-  }
+  const market = String(marketplace ?? session?.marketplace ?? config.amazon.marketplace).toUpperCase();
+  const live = session ?? (await attachLiveSession(market));
 
-  const market = String(marketplace ?? session.marketplace).toUpperCase();
+  if (!live) {
+    throw ApiError.conflict(
+      'Open the browser and sign in first - the bot Chrome window is not running.',
+      { code: 'BROWSER_NOT_OPEN' },
+    );
+  }
 
   // Validate on the seller's own browser: open a probe tab, load Seller Central
   // home, and accept any authenticated screen (Creator Connections is not
   // available to every account, so it cannot be the acceptance test).
-  const probe = await session.context.newPage();
+  const probe = await live.context.newPage();
   const runtime = getInboxRuntimeConfig();
   const probeUrl =
     runtime.creatorConnectionsUrl || config.browser.creatorConnectionsUrl || sellerCentralUrl('/', market);
@@ -229,7 +310,7 @@ export async function saveInteractiveSession(marketplace) {
       );
     }
 
-    const state = await session.context.storageState();
+    const state = await live.context.storageState();
     if (!state.cookies?.length) {
       throw ApiError.conflict('No cookies were captured. Make sure Seller Central finished loading.', {
         code: 'NO_COOKIES',
@@ -261,24 +342,19 @@ export async function saveInteractiveSession(marketplace) {
  * session. Overwriting live cookies with an older export is what silently
  * invalidated the Amazon Ads login before.
  */
-export async function applyCookiesToInteractive(cookies) {
-  if (!session || !cookies?.length) return false;
+export async function applyCookiesToInteractive(cookies, marketplace) {
+  if (!cookies?.length) return false;
 
   try {
-    const url = session.page.url();
-    const body = (await session.page.locator('body').innerText().catch(() => '')).slice(0, 400);
-    const alreadySignedIn =
-      /advertising\.amazon\.com|sellercentral\.amazon\.com/.test(url) &&
-      !/sign in with the email|amazon sign-in|access required/i.test(body);
+    // Works after an API restart too: attach to the existing Chrome window
+    // instead of requiring the in-memory session object.
+    const result = await hydrateLiveWindow(marketplace, cookies);
+    if (result.hydrated) return true;
 
-    if (alreadySignedIn) {
+    if (result.reason === 'already-signed-in') {
       logger.info('Live window is already signed in; imported cookies were not applied');
-      return false;
     }
-
-    await session.context.addCookies(cookies);
-    await session.page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
-    return true;
+    return false;
   } catch (error) {
     logger.warn('Cookies could not be applied to the open browser window', { error: error.message });
     return false;
