@@ -16,14 +16,11 @@ Sign in. That login is only for this dashboard — it is separate from Amazon.
 
 ## 2. Connect your Amazon account (one time)
 
-1. Left sidebar → **Settings**
-2. In **Amazon account**, press **Copy my Chrome login**
-   - Keep Chrome open, signed in to the Amazon account you use for Creator Connections
-   - The bot copies that signed-in state into its own browser — your Chrome is not touched
-3. Press **Open browser** → a Chrome window opens already signed in
-4. Press **Save session**
+1. Open your own Chrome, signed in to the Amazon account you use for Creator Connections
+2. Install the free **Cookie-Editor** extension, open `advertising.amazon.com`, click **Export → JSON** and copy it
+3. In the dashboard: **Settings → Amazon account → Option 2 (use cookies)** → paste → **Import cookies**
 
-If the window shows a sign-in page instead, just sign in once inside that window and press **Save session**.
+That's it — the bot now reuses your Amazon session. When Amazon signs it out later, repeat the same 30-second export and import. No password is ever shared.
 
 ---
 
