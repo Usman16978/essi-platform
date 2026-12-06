@@ -81,10 +81,9 @@ export async function spawnChromeWindow(url) {
     '--no-default-browser-check',
     '--start-maximized',
     '--excludeSwitches=enable-automation',
-    // Look and behave like a normal desktop Chrome: no automation banner, no
-    // crash-restore tab (that was the about:blank/accounts.google.com flash),
-    // no first-run search-engine prompt.
-    '--disable-blink-features=AutomationControlled',
+    // Keep the window looking like a normal desktop Chrome. Do not add
+    // --disable-blink-features=AutomationControlled here: Chrome shows an
+    // "unsupported command-line flag" bar for it, which confused the seller.
     '--disable-session-crashed-bubble',
     '--hide-crash-restore-bubble',
     '--disable-search-engine-choice-screen',
