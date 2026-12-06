@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { config } from '../../../config/env.js';
@@ -96,6 +96,30 @@ export async function spawnChromeWindow(url) {
 }
 
 /**
+ * Kills leftover Chrome processes that hold our dedicated profile but never
+ * exposed the debug port (crashed earlier runs). Only our own profile is
+ * touched - the user's normal Chrome is never closed.
+ */
+export async function killStaleProfileChrome() {
+  const profile = chromeProfileDir();
+
+  try {
+    if (process.platform === 'win32') {
+      const script =
+        "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | " +
+        `Where-Object { $_.CommandLine -like '*${profile.replace(/\\/g, '\\\\')}*' } | ` +
+        'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }';
+      execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { stdio: 'ignore', timeout: 15000 });
+    } else {
+      execFileSync('pkill', ['-f', profile], { stdio: 'ignore', timeout: 15000 });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Opens the sign-in window at most once.
  *
  * Several code paths (status polling, sync, manual clicks) can ask for the
@@ -109,15 +133,47 @@ export async function ensureChromeWindow(url) {
 
   if (!pendingSpawn) {
     pendingSpawn = (async () => {
-      const spawned = await spawnChromeWindow(url);
-      if (!spawned) return false;
-      return waitForDebugEndpoint(25_000);
+      // A previous run may have left Chrome holding the profile without the
+      // debug port; clear those before launching again.
+      if (await hasProfileLock()) await killStaleProfileChrome();
+
+      let spawned = await spawnChromeWindow(url);
+      if (spawned && (await waitForDebugEndpoint(25_000))) return true;
+
+      await killStaleProfileChrome();
+      spawned = await spawnChromeWindow(url);
+      if (spawned && (await waitForDebugEndpoint(20_000))) return true;
+
+      return false;
     })().finally(() => {
       pendingSpawn = null;
     });
   }
 
   return pendingSpawn;
+}
+
+/** True when any Chrome process is using our dedicated profile directory. */
+export async function hasProfileLock() {
+  const profile = chromeProfileDir();
+
+  try {
+    if (process.platform !== 'win32') return false;
+
+    const out = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        `(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${profile.replace(/\\/g, '\\\\')}*' } | Measure-Object).Count`,
+      ],
+      { encoding: 'utf8', timeout: 15000 },
+    );
+
+    return Number(String(out).trim()) > 0;
+  } catch {
+    return false;
+  }
 }
 
 export async function waitForDebugEndpoint(timeoutMs = 30_000) {  const deadline = Date.now() + timeoutMs;

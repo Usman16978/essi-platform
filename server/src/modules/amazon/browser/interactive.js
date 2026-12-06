@@ -129,7 +129,7 @@ export async function startInteractiveSession(marketplace = config.amazon.market
 
   if (!browser) {
     throw ApiError.conflict(
-      'The sign-in window could not start. Close every Chrome window first (the bot reuses your Chrome profile so your Amazon login is already there), then press "Open browser" again.',
+      'The sign-in window could not start. Wait a few seconds and press "Open browser" again - the bot only reuses its own Chrome profile, your normal Chrome stays untouched.',
       { code: 'CHROME_NOT_STARTED' },
     );
   }
