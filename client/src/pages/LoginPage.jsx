@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, Loader2, Mail, ShieldCheck, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Button, Field, Input, PasswordInput } from '../components/ui';
@@ -167,15 +167,6 @@ export default function LoginPage() {
               {!submitting && <ArrowRight className="h-4 w-4" />}
             </Button>
           </form>
-
-          {import.meta.env.DEV && (
-            <p className="mt-6 text-center text-[11px] leading-relaxed text-ink-soft">
-              New here?{' '}
-              <Link to="/signup" className="font-semibold text-brand-600 hover:text-brand-700">
-                Create an account
-              </Link>
-            </p>
-          )}
 
           <p className="mt-3 text-center text-[11px] leading-relaxed text-ink-soft">
             Protected by httpOnly session cookies. Access is limited to the seller and authorised team

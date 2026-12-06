@@ -2,7 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import AppShell from './components/layout/AppShell';
 import ProtectedRoute from './routes/ProtectedRoute';
 import LoginPage from './pages/LoginPage';
-import SignupPage from './pages/SignupPage';
+
 import OverviewPage from './pages/OverviewPage';
 import CreatorsPage from './pages/CreatorsPage';
 import CreatorDetailPage from './pages/CreatorDetailPage';
@@ -19,7 +19,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Navigate to="/app/overview" replace />} />
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/signup" element={<SignupPage />} />
+      <Route path="/signup" element={<Navigate to="/login" replace />} />
 
       <Route element={<ProtectedRoute />}>
         <Route path="/app" element={<AppShell />}>

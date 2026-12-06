@@ -574,7 +574,11 @@ export default function MessagesPage() {
                                   ))}
                                 </Select>
                                 <span className="text-[10px] text-ink-soft">
-                                  {active.draft?.source === 'manual' ? 'Written by a team member' : 'From the knowledge base'}
+                                  {active.draft?.source === 'manual'
+                                    ? 'Written by a team member'
+                                    : active.draft?.source === 'ai'
+                                      ? 'Drafted from the whole conversation'
+                                      : 'From the knowledge base'}
                                 </span>
                               </div>
                             )}
