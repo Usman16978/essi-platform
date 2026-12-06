@@ -3,6 +3,7 @@ import { config } from './config/env.js';
 import { logger } from './config/logger.js';
 import { connectDatabase, disconnectDatabase } from './config/db.js';
 import { seedDatabase, clearDemoContent, ensureAdminUser, seedTemplatesOnly } from './db/seed/index.js';
+import { ActivityLog } from './db/models/index.js';
 import { startAutomationScheduler, stopAutomationScheduler } from './modules/automation/scheduler.js';
 import { loadAmazonRuntimeConfig } from './modules/amazon/amazon.service.js';
 
@@ -31,8 +32,19 @@ async function main() {
   }
 
   if (config.liveOnly) {
-    await clearDemoContent();
-    logger.info('Live-only mode: demo creators and messages removed (templates kept)');
+    // Run the demo cleanup only once per database - otherwise every restart
+    // would delete the creators and messages that came from the live account.
+    const clearedBefore = await ActivityLog.exists({ action: 'system.demo_cleared' });
+    if (!clearedBefore) {
+      await clearDemoContent();
+      await ActivityLog.create({
+        action: 'system.demo_cleared',
+        summary: 'Demo workspace removed; dashboard now shows live data only',
+        severity: 'info',
+        actor: { type: 'system', name: 'bootstrap' },
+      });
+      logger.info('Live-only mode: demo creators and messages removed (templates kept)');
+    }
   }
 
   // Mirror the stored per-account Creator Connections URL/brand into the adapter.
