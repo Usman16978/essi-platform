@@ -20,7 +20,7 @@ function normaliseSameSite(value) {
 export function normaliseCookie(cookie) {
   if (!cookie?.name || !cookie?.domain) return null;
 
-  const expires = Number(cookie.expires ?? cookie.expirationDate ?? -1);
+  const expires = Math.floor(Number(cookie.expires ?? cookie.expirationDate ?? -1));
 
   return {
     name: cookie.name,
