@@ -19,6 +19,8 @@ export const MESSAGE_STATUSES = [
   'sent',
   'failed',
   'rejected',
+  // Older inbound bubbles in a thread that were read but need no separate reply.
+  'handled',
 ];
 
 /** Inbound messages that still need seller attention. */

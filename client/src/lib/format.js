@@ -12,6 +12,7 @@ const STATUS_LABELS = {
   sent: 'Sent',
   failed: 'Failed',
   rejected: 'Rejected',
+  handled: 'Read',
   // creators
   active: 'Active',
   awaiting_reply: 'Awaiting reply',
@@ -48,6 +49,7 @@ const STATUS_TONES = {
   sent: 'success',
   failed: 'danger',
   rejected: 'neutral',
+  handled: 'neutral',
   active: 'success',
   awaiting_reply: 'warning',
   sampled: 'info',

@@ -3,7 +3,7 @@ import { logger } from '../../../config/logger.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import { creatorConnectionsUrl, resolveFirst, sellerCentralUrl, SIGN_IN_MARKERS } from './selectors.js';
 import { getInboxRuntimeConfig } from './runtime-config.js';
-import { loadPlaywright, launchChromium, writeSessionState } from './session.js';
+import { loadPlaywright, launchChromium, readSessionState, writeSessionState } from './session.js';
 import {
   debugEndpoint,
   ensureChromeWindow,
@@ -134,13 +134,38 @@ export async function startInteractiveSession(marketplace = config.amazon.market
     );
   }
 
+  const context = browser.contexts()[0] ?? (await browser.newContext({ viewport: null, locale: 'en-US' }));
   const existing = context.pages().find((page) => page.url().includes('sellercentral'));
   const page = existing ?? context.pages()[0] ?? (await context.newPage());
 
-  // Never overwrite the live session: the profile keeps the login exactly like a
-  // normal Chrome. Stored cookies are only used by the background adapter.
   if (!page.url() || page.url() === 'about:blank') {
     await page.goto(target, { waitUntil: 'domcontentloaded' }).catch(() => {});
+  }
+
+  // The profile keeps the login exactly like a normal Chrome. Stored cookies are
+  // only hydrated when the window is actually on a sign-in page - injecting them
+  // into an already-signed-in window used to replace a fresh rolling session
+  // with an older one and signed the seller out.
+  const onSignInPage = async () => {
+    if (isSignInUrl(page.url())) return true;
+    const marker = await resolveFirst(page, SIGN_IN_MARKERS, { timeout: 600 }).catch(() => null);
+    return Boolean(marker);
+  };
+
+  if (await onSignInPage()) {
+    const stored = await readSessionState(market).catch(() => null);
+    if (stored?.cookies?.length) {
+      try {
+        await context.addCookies(stored.cookies);
+        await page.goto(target, { waitUntil: 'domcontentloaded' }).catch(() => {});
+        logger.info('Hydrated the sign-in window from the stored session', {
+          marketplace: market,
+          cookies: stored.cookies.length,
+        });
+      } catch (error) {
+        logger.warn('Stored cookies could not be applied to the sign-in window', { error: error.message });
+      }
+    }
   }
 
   session = { browser, context, page, marketplace: market, startedAt: new Date(), persistent };

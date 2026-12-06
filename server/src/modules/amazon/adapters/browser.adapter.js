@@ -199,17 +199,35 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
 
     if (this.isAdsConsole) {
       const alive = await hasLiveBrowser();
-      return alive
-        ? {
-            ok: true,
-            latencyMs: Date.now() - started,
-            detail: 'Sign-in browser is open; Creator Connections is read from that window.',
-          }
-        : {
-            ok: false,
-            latencyMs: Date.now() - started,
-            detail: 'No sign-in browser is open. Press "Open browser" in Settings → Amazon account.',
-          };
+      if (!alive) {
+        return {
+          ok: false,
+          latencyMs: Date.now() - started,
+          detail: 'No sign-in browser is open. Press "Open browser" in Settings → Amazon account.',
+        };
+      }
+
+      // The debug port being alive does not mean the Amazon session is: the
+      // window may be sitting on the sign-in page. Report that clearly so the
+      // dashboard never claims "connected" when it is not.
+      const view = await withLivePage(marketplace, async (page) => ({
+        url: page.url(),
+      })).catch(() => null);
+
+      if (view && /\/ap\/signin|amazon\.com\/signin|signin\?/i.test(view.url)) {
+        return {
+          ok: false,
+          latencyMs: Date.now() - started,
+          detail:
+            'The sign-in window is showing the Amazon sign-in page. Sign in there once, then press "Save session".',
+        };
+      }
+
+      return {
+        ok: true,
+        latencyMs: Date.now() - started,
+        detail: 'Sign-in browser is open; Creator Connections is read from that window.',
+      };
     }
 
     if (!(await hasSessionState(marketplace))) {
@@ -442,6 +460,13 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
         const bubbles = await this.readThreadMessages(page);
 
         const seen = new Set();
+        const threadTime = parseOccurredAt(target.time);
+        let position = 0;
+
+        // Bubbles are read top to bottom (oldest to newest). Amazon only shows a
+        // date, not a clock time, so every bubble in one thread would otherwise
+        // share the exact same timestamp and lose its order. A one-second step
+        // keeps the reading order stable without changing the visible date.
         for (const raw of bubbles) {
           let text = String(raw).replace(/\s+/g, ' ').trim();
           text = text.replace(prefix, '').trim();
@@ -458,9 +483,11 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
             externalId: fingerprint('ads-msg', target.name, text.slice(0, 160)),
             body: text,
             direction: outbound ? 'outbound' : 'inbound',
-            occurredAt: parseOccurredAt(target.time),
+            occurredAt: new Date(threadTime.getTime() + position * 1000),
             unread: target.unread,
           });
+
+          position += 1;
         }
       } catch (error) {
         if (error.code === 'SESSION_EXPIRED') {

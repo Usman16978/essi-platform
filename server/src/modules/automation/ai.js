@@ -35,32 +35,37 @@ export function aiUsage() {
   return { ...usage, dailyLimit: config.ai.dailyLimit };
 }
 
-function buildPrompt({ creatorName, threadMessages, templates, brand, stage }) {
+function buildPrompt({ creatorName, threadMessages, templates, brand, stage, facts }) {
   const templateList = templates
     .map((t) => `- ${t.category}: ${String(t.content).replace(/\s+/g, ' ').slice(0, 220)}`)
     .join('\n');
 
   const thread = threadMessages
-    .slice(-6)
-    .map((m) => `${m.direction === 'outbound' ? 'BRAND' : 'CREATOR'}: ${String(m.body).replace(/\s+/g, ' ').slice(0, 700)}`)
+    .slice(-20)
+    .map((m) => `${m.direction === 'outbound' ? 'BRAND' : 'CREATOR'}: ${String(m.body).replace(/\s+/g, ' ').slice(0, 900)}`)
     .join('\n');
+
+  const asins = facts?.asins?.length ? facts.asins.join(', ') : 'none found in the thread';
+  const address = facts?.hasAddress ? 'yes, already provided' : 'no, not provided yet';
 
   return [
     {
       role: 'system',
       content:
         'You are the assistant for an Amazon brand replying to Creator Connections creators. ' +
-        'Read the whole thread, work out what the creator needs, and write ONE short reply (max 60 words). ' +
-        'Rules: never invent an ASIN, address, sample or shipment. If the creator already gave ASIN and address, ' +
-        'confirm receipt and say a team member will contact them shortly. If one of them is missing, ask only for ' +
-        'the missing item. If the message is an agency/promotional pitch, reply that the team will review it. ' +
-        'Always be polite and sign off as the brand team. Reply in English only. ' +
-        'Return strict JSON: {"intent":"short_intent","draft":"the reply text"}',
+        'Read the WHOLE thread before writing. Facts are accumulated across every message, not just the last one. ' +
+        'Write ONE short reply (max 60 words). Rules: never invent an ASIN, address, sample or shipment. ' +
+        'If the facts show both an ASIN and a shipping address, do NOT ask for either again - confirm receipt and ' +
+        'say a team member will contact them shortly to arrange the sample. Only ask for the item that is genuinely ' +
+        'missing from the facts. Never claim a sample was already sent. If the message is an agency/promotional ' +
+        'pitch, reply that the team will review it. Always be polite and sign off as the brand team. ' +
+        'Reply in English only. Return strict JSON: {"intent":"short_intent","draft":"the reply text"}',
     },
     {
       role: 'user',
       content:
         `Brand: ${brand || 'the brand'}\nCreator: ${creatorName || 'creator'}\nStage: ${stage || 'unknown'}\n\n` +
+        `Known facts from this thread:\n- ASIN(s): ${asins}\n- Shipping address: ${address}\n\n` +
         `Thread:\n${thread}\n\n` +
         `Preferred house templates (match this tone when suitable):\n${templateList || '(none)'}\n\n` +
         'Return the JSON now.',

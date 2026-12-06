@@ -46,7 +46,7 @@ export async function getOverview() {
     SampleOrder.countDocuments({ status: { $in: FULFILLED_ORDER_STATUSES } }),
 
     Message.find({ direction: 'inbound' })
-      .sort({ occurredAt: -1 })
+      .sort({ occurredAt: -1, createdAt: -1 })
       .limit(7)
       .select('creator status body occurredAt draft classification marketplace')
       .populate('creator', 'name marketplace')

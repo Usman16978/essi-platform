@@ -62,7 +62,7 @@ export const sync = asyncHandler(async (req, res) => {
   // opens with something to review. Drafting never approves or sends.
   let drafting = null;
   try {
-    drafting = await runAutomationPass({ trigger: 'manual' });
+    drafting = await runAutomationPass({ trigger: 'manual', skipSync: true });
   } catch {
     drafting = null;
   }

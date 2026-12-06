@@ -52,7 +52,7 @@ export async function getCreator(id) {
 
 async function messagesForCreator(creatorId) {
   return Message.find({ creator: creatorId })
-    .sort({ occurredAt: 1 })
+    .sort({ occurredAt: 1, createdAt: 1 })
     .limit(200)
     .select('direction body status occurredAt draft classification sentAt sendError')
     .lean();

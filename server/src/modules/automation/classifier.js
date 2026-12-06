@@ -11,12 +11,20 @@ const ASIN_PATTERN = /\bB0[A-Z0-9]{8}\b/;
 
 const RULES = [
   {
+    id: 'shipping.status',
+    intent: 'shipping_status',
+    templateCategory: 'shipping_update',
+    confidence: 0.7,
+    when: ({ text }) => /tracking|where is my|any update|delivered|has it shipped|still waiting/i.test(text),
+    reason: 'Creator is asking about an existing sample shipment.',
+  },
+  {
     id: 'sample_request.complete',
     intent: 'sample_request',
     templateCategory: 'sample_confirmation',
     confidence: 0.92,
-    when: ({ asins, hasAddress, text }) =>
-      asins.length > 0 && hasAddress && /sample|send|try|review|pr box|unit/i.test(text),
+    when: ({ asins, hasAddress, threadText }) =>
+      asins.length > 0 && hasAddress && /sample|send|try|review|pr box|unit/i.test(threadText),
     reason: 'Creator provided an ASIN and a shipping address for a sample.',
   },
   {
@@ -36,19 +44,12 @@ const RULES = [
     reason: 'Shipping address present but the ASIN is missing - ask only for the ASIN.',
   },
   {
-    id: 'shipping.status',
-    intent: 'shipping_status',
-    templateCategory: 'shipping_update',
-    confidence: 0.7,
-    when: ({ text }) => /tracking|where is my|any update|delivered|has it shipped|still waiting/i.test(text),
-    reason: 'Creator is asking about an existing sample shipment.',
-  },
-  {
     id: 'content.shared',
     intent: 'content_shared',
     templateCategory: 'manual_review',
     confidence: 0.55,
-    when: ({ text }) => /posted|published|went live|here is the link|video is up|reel is|review is up/i.test(text),
+    when: ({ threadText }) =>
+      /posted|published|went live|here is the link|video is up|reel is|review is up/i.test(threadText),
     reason: 'Creator shared published content - reply personally rather than with a stock template.',
   },
   {
@@ -56,8 +57,8 @@ const RULES = [
     intent: 'initial_inquiry',
     templateCategory: 'initial_response',
     confidence: 0.75,
-    when: ({ text }) =>
-      /collaborat|creator connections|campaign|partnership|work together|pr box|interested in/i.test(text),
+    when: ({ threadText }) =>
+      /collaborat|creator connections|campaign|partnership|work together|pr box|interested in/i.test(threadText),
     reason: 'New collaboration inquiry.',
   },
 ];
@@ -92,9 +93,34 @@ function looksLikeAddress(text) {
  * }}
  */
 export function classifyMessage(body = '') {
-  const text = String(body);
-  const extracted = { asins: extractAsins(text), hasAddress: looksLikeAddress(text) };
-  const context = { ...extracted, text };
+  return classifyWithFacts(String(body), String(body));
+}
+
+/**
+ * Classifies a whole conversation.
+ *
+ * Facts (ASIN, shipping address) are accumulated from every inbound message,
+ * because creators send them across several bubbles - one message holds the
+ * address, another the ASIN, another the storefront link. The intent itself is
+ * read from the *latest* message, so a later tracking question is still handled
+ * as a tracking question.
+ *
+ * @param {Array<{body: string, direction?: string}>} messages oldest first
+ */
+export function classifyConversation(messages = []) {
+  const inbound = messages.filter((message) => message.direction !== 'outbound');
+  if (!inbound.length) return classifyMessage('');
+
+  const latest = inbound[inbound.length - 1];
+  const historyText = inbound.map((message) => String(message.body ?? '')).join('\n');
+
+  return classifyWithFacts(String(latest.body ?? ''), historyText);
+}
+
+function classifyWithFacts(latestText, factsText) {
+  const text = latestText;
+  const extracted = { asins: extractAsins(factsText), hasAddress: looksLikeAddress(factsText) };
+  const context = { ...extracted, text, threadText: factsText };
 
   for (const rule of RULES) {
     if (rule.when(context)) {

@@ -2,7 +2,7 @@ import { config } from '../../config/env.js';
 import { Message } from '../../db/models/index.js';
 import { ACTIVITY_ACTIONS } from '../../domain/constants.js';
 import { recordActivity } from '../activity/activity.service.js';
-import { prepareDraft } from '../messages/message.service.js';
+import { clearSupersededDrafts, prepareDraft } from '../messages/message.service.js';
 import { syncConnectionIfActive } from '../amazon/amazon.service.js';
 
 /**
@@ -15,7 +15,6 @@ import { syncConnectionIfActive } from '../amazon/amazon.service.js';
  */
 
 const BATCH_LIMIT = 10;
-const CANDIDATE_STATUSES = ['new', 'processing'];
 
 const state = {
   running: false,
@@ -43,7 +42,7 @@ export function setNextRunAt(date) {
   state.nextRunAt = date ?? null;
 }
 
-export async function runAutomationPass({ trigger = 'scheduled' } = {}) {
+export async function runAutomationPass({ trigger = 'scheduled', skipSync = false } = {}) {
   if (state.running) {
     return { skipped: true, reason: 'An automation pass is already running.' };
   }
@@ -56,7 +55,7 @@ export async function runAutomationPass({ trigger = 'scheduled' } = {}) {
     // conversation that literally just arrived. Sync failures never stop the
     // drafting half of the pass.
     let sync = null;
-    if (config.amazon.messageSyncEnabled && config.amazon.adapter !== 'mock') {
+    if (!skipSync && config.amazon.messageSyncEnabled && config.amazon.adapter !== 'mock') {
       try {
         sync = await syncConnectionIfActive();
       } catch (error) {
@@ -71,25 +70,26 @@ export async function runAutomationPass({ trigger = 'scheduled' } = {}) {
       }
     }
 
-    const pending = await Message.find({
-      direction: 'inbound',
-      status: { $in: CANDIDATE_STATUSES },
-    })
-      .sort({ occurredAt: -1 })
-      .limit(BATCH_LIMIT * 4)
-      .select('_id body draft status conversation occurredAt')
+    // Only the *newest* inbound message of each conversation is a candidate.
+    // Older bubbles are context, not separate replies.
+    const recentInbound = await Message.find({ direction: 'inbound' })
+      .sort({ occurredAt: -1, createdAt: -1 })
+      .limit(BATCH_LIMIT * 12)
+      .select('_id body draft status conversation occurredAt createdAt')
       .lean();
 
-    // Only the newest message per conversation gets a draft - otherwise one
-    // creator with several messages would receive several different replies.
-    const seenConversations = new Set();
-    const candidates = pending
-      .filter((message) => {
-        const key = String(message.conversation);
-        if (seenConversations.has(key)) return false;
-        seenConversations.add(key);
-        return true;
-      })
+    const newestByConversation = new Map();
+    for (const message of recentInbound) {
+      const key = String(message.conversation);
+      const current = newestByConversation.get(key);
+      if (!current || message.occurredAt > current.occurredAt) {
+        newestByConversation.set(key, message);
+      }
+    }
+
+    const SKIP_STATUSES = ['sent', 'approved', 'rejected'];
+    const candidates = [...newestByConversation.values()]
+      .filter((message) => !SKIP_STATUSES.includes(message.status))
       .slice(0, BATCH_LIMIT);
 
     let drafted = 0;
@@ -97,8 +97,12 @@ export async function runAutomationPass({ trigger = 'scheduled' } = {}) {
     const failures = [];
 
     for (const candidate of candidates) {
-      // A draft already exists (for example a seller edit) - never overwrite it.
-      if (candidate.draft?.body?.trim()) continue;
+      // This conversation already has its reply draft - keep it, but make sure
+      // older bubbles in the same thread are not still showing a second draft.
+      if (candidate.draft?.body?.trim()) {
+        await clearSupersededDrafts(candidate.conversation, candidate._id);
+        continue;
+      }
 
       try {
         const message = await prepareDraft(candidate._id.toString(), { submitForApproval: false }, {});

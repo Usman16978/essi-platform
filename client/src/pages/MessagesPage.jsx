@@ -107,15 +107,21 @@ export default function MessagesPage() {
     [convo],
   );
 
-  const active = useMemo(() => {
+  // One reply per conversation: the draft always belongs to the newest bubble,
+  // even when the user clicks an older message to read it.
+  const replyTarget = useMemo(() => {
     if (!inboundMessages.length) return null;
-    if (activeId) {
-      const selected = inboundMessages.find((message) => message._id === activeId);
-      if (selected) return selected;
-    }
-    const actionable = inboundMessages.filter((message) => !['sent', 'rejected'].includes(message.status));
-    return actionable[actionable.length - 1] ?? inboundMessages[inboundMessages.length - 1];
-  }, [inboundMessages, activeId]);
+    const withDraft = [...inboundMessages].reverse().find((message) => message.draft?.body);
+    if (withDraft) return withDraft;
+    return (
+      [...inboundMessages]
+        .reverse()
+        .find((message) => !['sent', 'handled', 'rejected'].includes(message.status)) ??
+      inboundMessages[inboundMessages.length - 1]
+    );
+  }, [inboundMessages]);
+
+  const active = replyTarget;
 
   useEffect(() => {
     setActiveId(null);
@@ -460,7 +466,7 @@ export default function MessagesPage() {
                           type="button"
                           disabled={isOutbound}
                           onClick={() => {
-                            if (!isOutbound) setActiveId(message._id);
+                            if (!isOutbound) setActiveId(replyTarget?._id ?? null);
                           }}
                           className={cn(
                             'block w-full rounded-2xl px-3.5 py-2.5 text-left text-xs leading-relaxed transition',

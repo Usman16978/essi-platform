@@ -1,4 +1,5 @@
 import { config } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
 import { ActivityLog, AmazonConnection, Product } from '../../db/models/index.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { containsPattern } from '../../utils/text.js';
@@ -161,6 +162,13 @@ export async function syncConnection(req) {
 
   try {
     const health = await adapter.healthCheck();
+
+    // A dead/expired window fails every thread read anyway; stop here with the
+    // precise reason instead of making the user wait through a long sync.
+    if (config.amazon.adapter === 'browser' && !health.ok) {
+      throw new ApiError(409, health.detail, { code: 'SESSION_EXPIRED' });
+    }
+
     const messages = await adapter.fetchMessages({ since: connection.lastSyncAt });
 
     const ingestion = await ingestAdapterMessages({
@@ -213,6 +221,9 @@ export async function syncConnection(req) {
       severity: 'critical',
       req,
     });
+
+    // Keep the precise "sign in again" message and status code.
+    if (error.code === 'SESSION_EXPIRED') throw error;
 
     throw new ApiError(502, `The sync failed: ${error.message}`, { code: 'SYNC_FAILED' });
   }

@@ -8,7 +8,7 @@ import { ApiError } from '../../utils/ApiError.js';
 import { containsPattern } from '../../utils/text.js';
 import { paginationMeta, parsePagination } from '../../utils/pagination.js';
 import { ACTIVITY_ACTIONS, PENDING_REPLY_STATUSES } from '../../domain/constants.js';
-import { classifyMessage } from '../automation/classifier.js';
+import { classifyConversation } from '../automation/classifier.js';
 import { aiConfigured, draftWithAI } from '../automation/ai.js';
 import { config } from '../../config/env.js';
 import { getAmazonAdapter } from '../amazon/adapter.factory.js';
@@ -23,9 +23,40 @@ const FALLBACK_REPLY =
 
 const CLASSIFICATION_FIELDS = ['intent', 'matchedRule', 'confidence', 'requiresManualReview', 'reason'];
 
-function pickClassification(message) {
-  if (message.classification?.intent) return message.classification;
-  return classifyMessage(message.body);
+/**
+ * A reply answers the whole conversation, not a single bubble. Facts such as
+ * the ASIN and the shipping address are usually spread over several messages,
+ * so the thread is loaded once and classified as a unit.
+ */
+async function loadThread(conversationId) {
+  return Message.find({ conversation: conversationId })
+    .sort({ occurredAt: 1, createdAt: 1 })
+    .limit(80)
+    .lean();
+}
+
+function pickClassification(thread) {
+  // Always re-read the whole thread: a classification stored earlier may have
+  // come from a single bubble (for example the one holding only the address),
+  // which asked for an ASIN that another bubble already provided.
+  return classifyConversation(thread);
+}
+
+/**
+ * Keeps exactly one reply per conversation: older inbound bubbles are marked as
+ * read (status "handled") so the inbox does not show a "Draft ready" badge on
+ * every message a creator ever sent.
+ */
+export async function clearSupersededDrafts(conversationId, keepId) {
+  await Message.updateMany(
+    {
+      conversation: conversationId,
+      direction: 'inbound',
+      _id: { $ne: keepId },
+      status: { $in: ['new', 'processing', 'draft_ready', 'awaiting_approval'] },
+    },
+    { $set: { status: 'handled' }, $unset: { draft: 1 } },
+  );
 }
 
 function applyClassification(message, classification) {
@@ -63,7 +94,7 @@ export async function listMessages(query = {}) {
 
   const [items, total, pendingCount] = await Promise.all([
     Message.find(filter)
-      .sort({ occurredAt: -1 })
+      .sort({ occurredAt: -1, createdAt: -1 })
       .skip(skip)
       .limit(limit)
       .select('creator status body occurredAt draft classification marketplace sentAt')
@@ -110,7 +141,10 @@ export async function getConversation(creatorId) {
   }
 
   const [messages, templates] = await Promise.all([
-    Message.find({ conversation: conversation._id }).sort({ occurredAt: 1 }).limit(500).lean(),
+    Message.find({ conversation: conversation._id })
+      .sort({ occurredAt: 1, createdAt: 1 })
+      .limit(500)
+      .lean(),
     ReplyTemplate.find({ isActive: true }).sort({ name: 1 }).select('name content category stage').lean(),
   ]);
 
@@ -134,7 +168,8 @@ export async function prepareDraft(id, payload, req) {
     });
   }
 
-  const classification = pickClassification(message);
+  const thread = await loadThread(message.conversation);
+  const classification = pickClassification(thread);
   applyClassification(message, classification);
 
   let template = null;
@@ -156,18 +191,18 @@ export async function prepareDraft(id, payload, req) {
   // Small-model draft when configured; rules/templates remain the fallback.
   let aiResult = null;
   if (!manualBody && aiConfigured()) {
-    const [recent, activeTemplates, creator] = await Promise.all([
-      Message.find({ conversation: message.conversation }).sort({ occurredAt: -1 }).limit(6).lean(),
+    const [activeTemplates, creator] = await Promise.all([
       ReplyTemplate.find({ isActive: true }).select('category content').lean(),
       Creator.findById(message.creator).select('name').lean(),
     ]);
 
     aiResult = await draftWithAI({
       creatorName: creator?.name,
-      threadMessages: recent.reverse(),
+      threadMessages: thread.slice(-30),
       templates: activeTemplates,
       brand: config.amazon.brandName,
       stage: classification.intent,
+      facts: classification.extracted,
     });
   }
 
@@ -190,6 +225,7 @@ export async function prepareDraft(id, payload, req) {
   message.processedAt = message.processedAt ?? now;
 
   await message.save();
+  await clearSupersededDrafts(message.conversation, message._id);
 
   if (template) {
     await ReplyTemplate.updateOne({ _id: template._id }, { $inc: { usageCount: 1 } });
