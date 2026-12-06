@@ -101,7 +101,10 @@ if (isProduction && !env.MONGODB_URI && !env.ALLOW_IN_MEMORY_DB) {
 const jwtSecret =
   env.JWT_SECRET && env.JWT_SECRET.length >= 32
     ? env.JWT_SECRET
-    : crypto.randomBytes(48).toString('base64url');
+    : crypto
+        .createHash('sha256')
+        .update(`${env.ADMIN_EMAIL}|${env.ADMIN_PASSWORD}|acc-automation-fallback`)
+        .digest('base64url');
 const encryptionKey = (() => {
   const fallback = Buffer.from(DEV_ENCRYPTION_KEY, 'base64');
   if (!env.CREDENTIAL_ENCRYPTION_KEY) return fallback;
