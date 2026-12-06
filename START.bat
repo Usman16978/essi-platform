@@ -36,6 +36,14 @@ echo Starting API and dashboard...
 echo   Dashboard: http://localhost:5173
 echo   API:       http://localhost:4000
 echo.
+
+REM Free the ports first, so a previous run can never block this one.
+for %%P in (4000 5173) do (
+  for /f "tokens=5" %%A in ('netstat -ano ^| findstr /r /c:":%%P .*LISTENING"') do (
+    taskkill /PID %%A /F >nul 2>nul
+  )
+)
+
 echo Keep this window open. Close it to stop everything.
 echo.
 

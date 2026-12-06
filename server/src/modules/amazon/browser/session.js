@@ -51,7 +51,18 @@ export async function hasSessionState(marketplace) {
 export async function readSessionState(marketplace) {
   try {
     const raw = await fs.readFile(stateFile(marketplace), 'utf8');
-    return decryptSecret(JSON.parse(raw));
+    try {
+      return decryptSecret(JSON.parse(raw));
+    } catch (error) {
+      // The file was written with a different CREDENTIAL_ENCRYPTION_KEY (for
+      // example after rotating secrets). Treat it as "no session" instead of
+      // breaking the settings page.
+      logger.warn('Stored session cannot be decrypted with the current key; ignoring it', {
+        error: error.message,
+      });
+      await fs.unlink(stateFile(marketplace)).catch(() => {});
+      return null;
+    }
   } catch (error) {
     if (error.code === 'ENOENT') return null;
     throw new Error(`Stored Seller Central session could not be read: ${error.message}`);
