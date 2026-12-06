@@ -21,6 +21,7 @@ export default function AmazonAccountCard() {
   const [session, setSession] = useState(null);
   const [browser, setBrowser] = useState(null);
   const [demoMode, setDemoMode] = useState(false);
+  const [chromeAvailable, setChromeAvailable] = useState(true);
   const [cookiesText, setCookiesText] = useState('');
   const [showCookies, setShowCookies] = useState(false);
   const [settingsForm, setSettingsForm] = useState({ creatorConnectionsUrl: '', brandName: '' });
@@ -40,6 +41,7 @@ export default function AmazonAccountCard() {
       setSession(sessionResponse.data.data);
       setBrowser(browserResponse.data.data);
       setDemoMode(Boolean(statusResponse.data.data?.isMock));
+      setChromeAvailable(statusResponse.data.data?.browserAvailable !== false);
       setSettingsForm({
         creatorConnectionsUrl: settingsResponse.data.data.creatorConnectionsUrl ?? '',
         brandName: settingsResponse.data.data.brandName ?? '',
@@ -201,13 +203,20 @@ export default function AmazonAccountCard() {
             <div className="rounded-xl border border-line p-4">
               <p className="text-xs font-semibold text-ink">Option 1 — sign in with a browser</p>
               <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                A Chrome window opens at Seller Central. Sign in with the sub-user there, then come back and
-                press "Save session". We verify the session against Creator Connections before storing it.
+                {chromeAvailable
+                  ? 'A Chrome window opens at Seller Central. Sign in with the sub-user there, then come back and press "Save session". We verify the session against Creator Connections before storing it.'
+                  : 'This server has no Chrome installed, so a browser window cannot be opened here. Run the platform on your own machine or VPS (where Chrome exists) for live sync.'}
               </p>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 {!browser?.running ? (
-                  <Button size="sm" onClick={openBrowser} loading={busy === 'open'}>
+                  <Button
+                    size="sm"
+                    onClick={openBrowser}
+                    loading={busy === 'open'}
+                    disabled={!chromeAvailable}
+                    title={chromeAvailable ? undefined : 'Chrome is not installed on this server'}
+                  >
                     <ExternalLink className="h-3.5 w-3.5" />
                     Open browser
                   </Button>
