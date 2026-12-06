@@ -196,6 +196,18 @@ export async function getLivePageSnapshot() {
 }
 
 /**
+ * Attaches to an already-open Chrome window (after an API restart) and returns
+ * its current page snapshot. Never launches Chrome and never navigates.
+ */
+export async function ensureLiveSession(marketplace) {
+  if (!session) {
+    const live = await attachLiveSession(marketplace).catch(() => null);
+    if (!live) return null;
+  }
+  return getLivePageSnapshot();
+}
+
+/**
  * Applies the saved cookie jar to the live window, but **only** when that
  * window is actually showing Amazon's sign-in page. Injecting into a
  * signed-in window is what replaced a fresh rolling session with an older one

@@ -1,6 +1,11 @@
 import { AmazonConnection } from '../../db/models/index.js';
 import { logger } from '../../config/logger.js';
 import { syncConnectionIfActive } from '../amazon/amazon.service.js';
+import {
+  ensureLiveSession,
+  getLivePageSnapshot,
+  isCaptchaText,
+} from '../amazon/browser/interactive.js';
 import { runAutomationPass } from './automation.service.js';
 
 /**
@@ -31,6 +36,23 @@ function clearTimer() {
   timer = null;
 }
 
+const SIGNED_OUT_URL = /\/ap\/signin|amazon\.com\/signin|signin\?|validatecaptcha|\/errors\//i;
+const SIGNED_OUT_BODY =
+  /sign in with the email|enter your password|create your amazon account|enter the characters you see below/i;
+
+/**
+ * A scheduled pass must never navigate a window the seller is using, and must
+ * never touch a browser that is not signed in. Otherwise the sign-in page is
+ * refreshed every interval and the window appears to be "doing something".
+ */
+function isBrowserUsable(snapshot) {
+  if (!snapshot?.url) return false;
+  if (SIGNED_OUT_URL.test(snapshot.url)) return false;
+  if (SIGNED_OUT_BODY.test(snapshot.body ?? '')) return false;
+  if (isCaptchaText(snapshot.body ?? '')) return false;
+  return true;
+}
+
 export function getSyncScheduleState() {
   return { ...state };
 }
@@ -58,6 +80,7 @@ export async function reloadSyncSchedule() {
   // then follow the interval. The first pass is a full read only when the account
   // has never synced; later passes are unread-only monitor passes.
   const firstDelay = FIRST_SYNC_DELAY_MS;
+  const market = connection?.marketplace ?? 'US';
 
   const schedule = (delayMs) => {
     state.nextRunAt = new Date(Date.now() + delayMs);
@@ -72,6 +95,21 @@ export async function reloadSyncSchedule() {
 
       running = true;
       try {
+        const snapshot =
+          (await getLivePageSnapshot().catch(() => null)) ??
+          (await ensureLiveSession(market).catch(() => null));
+
+        if (!isBrowserUsable(snapshot)) {
+          // Signed out / CAPTCHA / window closed: do nothing at all. The seller
+          // signs in manually, then the next pass resumes on its own.
+          if (state.lastResult?.skipped !== 'signed-out') {
+            logger.info('Auto sync paused - the bot browser is not signed in');
+          }
+          state.lastRunAt = new Date();
+          state.lastResult = { skipped: 'signed-out' };
+          return;
+        }
+
         const result = await syncConnectionIfActive();
         await runAutomationPass({ trigger: 'scheduled', skipSync: true });
 
