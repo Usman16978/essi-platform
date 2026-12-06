@@ -130,6 +130,24 @@ export default function AmazonAccountCard() {
   const clearSession = () =>
     run('clear', () => api.delete('/amazon/session', { data: { marketplace } }), 'Stored session removed.');
 
+  const syncNow = async () => {
+    setBusy('sync');
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await api.post('/amazon/sync', {});
+      const result = response.data.data ?? {};
+      setNotice(
+        `Sync finished - ${result.imported ?? 0} new message(s) from ${result.threads ?? 0} conversation(s). Drafts are ready in Messages.`,
+      );
+      await load();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const saveSettings = async () => {
     setSettingsBusy('save');
     setError(null);
@@ -174,6 +192,12 @@ export default function AmazonAccountCard() {
           <Badge tone="neutral">{marketplace}</Badge>
           {session?.expiresAt && (
             <span className="text-[11px] text-ink-soft">Expires {formatDateTime(session.expiresAt)}</span>
+          )}
+          {isOwner && (
+            <Button size="sm" onClick={syncNow} loading={busy === 'sync'} className="ml-auto">
+              <RefreshCw className="h-3.5 w-3.5" />
+              Sync inbox now
+            </Button>
           )}
         </div>
 
