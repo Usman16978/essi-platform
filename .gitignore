@@ -41,3 +41,6 @@ Thumbs.db
 # Lockfile is generated per platform on the build host (avoids the npm optional-dependency bug)
 package-lock.json
 
+
+# Local copy of the deployment secrets
+RENDER-ENV.txt
