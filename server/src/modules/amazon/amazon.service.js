@@ -393,8 +393,7 @@ export async function saveSessionBrowser({ marketplace } = {}, req) {
   return result;
 }
 
-export async function closeSessionBrowser(req) {
-  const result = await closeInteractiveSession();
+export async function closeSessionBrowser(req) {  const result = await closeInteractiveSession();
 
   await recordActivity({
     action: ACTIVITY_ACTIONS.AMAZON_SESSION_CLEARED,
@@ -409,6 +408,30 @@ export async function closeSessionBrowser(req) {
 
 export function getSessionBrowserStatus() {
   return getInteractiveStatus();
+}
+
+/** Copies the signed-in state out of the user's real Chrome profile. */
+export async function importChromeProfileSession(req) {
+  const { importChromeProfile } = await import('./browser/chrome-profile-import.js');
+  const result = await importChromeProfile();
+
+  const connection = await AmazonConnection.findOne({ isActive: true });
+  if (connection) {
+    connection.mode = config.amazon.adapter;
+    connection.status = 'connected';
+    connection.lastError = undefined;
+    await connection.save();
+  }
+
+  await recordActivity({
+    action: ACTIVITY_ACTIONS.AMAZON_SESSION_IMPORTED,
+    entity: { type: 'amazon_connection' },
+    summary: `Chrome profile copied (${result.copied} file(s)) - the bot now uses your existing session`,
+    metadata: result,
+    req,
+  });
+
+  return result;
 }
 
 /** Used by the background pass: syncs only when a connection is configured. */

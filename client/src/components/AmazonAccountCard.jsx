@@ -130,6 +130,14 @@ export default function AmazonAccountCard() {
   const clearSession = () =>
     run('clear', () => api.delete('/amazon/session', { data: { marketplace } }), 'Stored session removed.');
 
+  const importChromeProfile = () =>
+    run(
+      'chrome-profile',
+      () => api.post('/amazon/session/browser/import-profile', {}),
+      (response) =>
+        `Copied ${response.data.data.copied} file(s) from your Chrome profile. Press "Open browser" - it will already be signed in.`,
+    );
+
   const saveSettings = async () => {
     setSettingsBusy('save');
     setError(null);
@@ -204,7 +212,7 @@ export default function AmazonAccountCard() {
               <p className="text-xs font-semibold text-ink">Option 1 — sign in with a browser</p>
               <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
                 {chromeAvailable
-                  ? 'A Chrome window opens at Seller Central. Sign in with the sub-user there, then come back and press "Save session". We verify the session against Creator Connections before storing it.'
+                  ? 'Best way: close Chrome for ~10 seconds, press "Copy my Chrome login" (it copies the Amazon session you are already signed in to), then press "Open browser" and "Save session". Chrome is yours again after that.'
                   : 'This server has no Chrome installed, so a browser window cannot be opened here. Run the platform on your own machine or VPS (where Chrome exists) for live sync.'}
               </p>
 
@@ -236,6 +244,18 @@ export default function AmazonAccountCard() {
                   <RefreshCw className="h-3.5 w-3.5" />
                   Test connection
                 </Button>
+                {chromeAvailable && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={importChromeProfile}
+                    loading={busy === 'chrome-profile'}
+                    title="Copies the signed-in state from your normal Chrome profile - Chrome can stay open"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Copy my Chrome login
+                  </Button>
+                )}
               </div>
 
               {browser?.running && (

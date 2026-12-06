@@ -13,6 +13,7 @@ import {
   getInventory,
   getSessionBrowserStatus,
   importBrowserSession,
+  importChromeProfileSession,
   listIntegrationLogs,
   listProducts,
   openSessionBrowser,
@@ -115,6 +116,11 @@ export const sessionBrowserSave = asyncHandler(async (req, res) => {
 
 export const sessionBrowserClose = asyncHandler(async (req, res) => {
   const result = await closeSessionBrowser(req);
+  res.json({ data: result });
+});
+
+export const sessionBrowserImportProfile = asyncHandler(async (req, res) => {
+  const result = await importChromeProfileSession(req);
   res.json({ data: result });
 });
 

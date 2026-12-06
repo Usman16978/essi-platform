@@ -12,6 +12,7 @@ import {
   products,
   session,
   sessionBrowserClose,
+  sessionBrowserImportProfile,
   sessionBrowserOpen,
   sessionBrowserSave,
   sessionBrowserStatus,
@@ -43,6 +44,7 @@ router.get('/session/browser', sessionBrowserStatus);
 router.post('/session/browser/open', requireRole('owner'), sessionBrowserOpen);
 router.post('/session/browser/save', requireRole('owner'), sessionBrowserSave);
 router.post('/session/browser/close', requireRole('owner'), sessionBrowserClose);
+router.post('/session/browser/import-profile', requireRole('owner'), sessionBrowserImportProfile);
 router.get('/settings', settings);
 router.put('/settings', requireRole('owner'), validate(settingsSchema), settingsUpdate);
 
