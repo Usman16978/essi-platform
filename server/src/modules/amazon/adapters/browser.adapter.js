@@ -393,7 +393,7 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
   }
 
   /** Reads the Ads-console Messages drawer (read-only). */
-  async readAdsMessages(page, limit) {
+  async readAdsMessages(page, limit, { monitor = false } = {}) {
     const inboxUrl =
       getInboxRuntimeConfig().creatorConnectionsUrl || config.browser.creatorConnectionsUrl;
 
@@ -425,6 +425,7 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
           return {
             name: img?.getAttribute('alt') ?? paragraphs[0]?.textContent?.trim() ?? '',
             time: paragraphs[1]?.textContent?.trim() ?? '',
+            preview: paragraphs[2]?.textContent?.trim() ?? '',
             unread: Boolean(node.querySelector('span[aria-label="Unread message"]')),
           };
         })
@@ -433,10 +434,20 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
       if (meta?.name) list.push({ ...meta, index });
     }
 
+    // First sync reads the newest conversations. Every later sync is a monitor
+    // pass: only threads Amazon marks unread are opened, so already-imported
+    // messages are never read again.
+    const candidates = monitor ? list.filter((row) => row.unread) : list;
+
+    if (monitor && !candidates.length) {
+      logger.info('Monitor sync: no unread conversations');
+      return [];
+    }
+
     // Newest first, and each creator only once per sync - the same person can
     // appear several times in the drawer, which used to re-open the same thread.
     const seenNames = new Set();
-    const targets = [...list]
+    const targets = [...candidates]
       .sort((a, b) => timeScore(b.time) - timeScore(a.time))
       .filter((row) => {
         const key = row.name.trim().toLowerCase();
@@ -445,6 +456,13 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
         return true;
       })
       .slice(0, Math.min(limit, 3));
+
+    logger.info('Creator Connections threads to read', {
+      mode: monitor ? 'monitor' : 'initial',
+      rows: list.length,
+      unread: list.filter((row) => row.unread).length,
+      targets: targets.map((row) => row.name),
+    });
 
     const messages = [];
     const brand = (getInboxRuntimeConfig().brandName || config.amazon.brandName || '').trim();
@@ -550,7 +568,7 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
     return messages;
   }
 
-  async fetchMessages({ limit = MESSAGE_LIMIT } = {}) {
+  async fetchMessages({ limit = MESSAGE_LIMIT, since } = {}) {
     const marketplace = this.marketplace;
 
     if (!(await hasSessionState(marketplace))) {
@@ -560,7 +578,9 @@ export class BrowserAmazonAdapter extends AmazonAdapter {
     }
 
     if (this.isAdsConsole) {
-      return withLivePage(marketplace, (page) => this.readAdsMessages(page, limit));
+      return withLivePage(marketplace, (page) =>
+        this.readAdsMessages(page, limit, { monitor: Boolean(since) }),
+      );
     }
 
     return withPage(marketplace, async (page) => {

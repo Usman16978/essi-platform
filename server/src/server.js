@@ -7,6 +7,7 @@ import { connectDatabase, disconnectDatabase } from './config/db.js';
 import { seedDatabase, clearDemoContent, ensureAdminUser, seedTemplatesOnly } from './db/seed/index.js';
 import { ActivityLog } from './db/models/index.js';
 import { startAutomationScheduler, stopAutomationScheduler } from './modules/automation/scheduler.js';
+import { reloadSyncSchedule, stopSyncScheduler } from './modules/automation/sync-scheduler.js';
 import { loadAmazonRuntimeConfig, ensureConnection } from './modules/amazon/amazon.service.js';
 import { retireLegacyProfileChrome } from './modules/amazon/browser/chrome-process.js';
 import { hasSessionState } from './modules/amazon/browser/session.js';
@@ -85,6 +86,11 @@ async function main() {
     });
   }
 
+  // Dashboard-controlled auto sync (interval lives in the database, not env).
+  await reloadSyncSchedule().catch((error) => {
+    logger.warn('Could not start the auto-sync scheduler', { error: error.message });
+  });
+
   // Move the bot browser out of OneDrive (once): OneDrive locks the cookie
   // database and was silently invalidating the Amazon login.
   await retireLegacyProfileChrome().catch(() => false);
@@ -118,6 +124,7 @@ async function main() {
   const shutdown = async (signal) => {
     logger.warn(`${signal} received - shutting down`);
     stopAutomationScheduler();
+    stopSyncScheduler();
     server.close(async () => {
       await disconnectDatabase();
       logger.info('Shutdown complete');

@@ -25,7 +25,12 @@ export default function AmazonAccountCard() {
   const [chromeAvailable, setChromeAvailable] = useState(true);
   const [cookiesText, setCookiesText] = useState('');
   const [showCookies, setShowCookies] = useState(true);
-  const [settingsForm, setSettingsForm] = useState({ creatorConnectionsUrl: '', brandName: '' });
+  const [settingsForm, setSettingsForm] = useState({
+    creatorConnectionsUrl: '',
+    brandName: '',
+    autoSync: false,
+    syncIntervalMinutes: 5,
+  });
   const [settingsBusy, setSettingsBusy] = useState(null);
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -47,6 +52,8 @@ export default function AmazonAccountCard() {
       setSettingsForm({
         creatorConnectionsUrl: settingsResponse.data.data.creatorConnectionsUrl ?? '',
         brandName: settingsResponse.data.data.brandName ?? '',
+        autoSync: Boolean(settingsResponse.data.data.autoSync),
+        syncIntervalMinutes: settingsResponse.data.data.syncIntervalMinutes ?? 5,
       });
     } catch (requestError) {
       // 401 = "please sign in again"; the auth layer redirects, so don't paint it
@@ -142,7 +149,9 @@ export default function AmazonAccountCard() {
       const response = await api.post('/amazon/sync', {}, { timeout: 300_000 });
       const result = response.data.data ?? {};
       setNotice(
-        `Sync finished - ${result.imported ?? 0} new message(s) from ${result.threads ?? 0} conversation(s). Drafts are ready in Messages.`,
+        result.imported
+          ? `Sync finished - ${result.imported} new message(s) from ${result.threads} conversation(s). Drafts are ready in Messages.`
+          : 'Sync finished - no new messages. Already-imported conversations were not read again.',
       );
       await load();
     } catch (requestError) {
@@ -160,11 +169,13 @@ export default function AmazonAccountCard() {
       const response = await api.put('/amazon/settings', {
         creatorConnectionsUrl: settingsForm.creatorConnectionsUrl.trim(),
         brandName: settingsForm.brandName.trim(),
+        autoSync: Boolean(settingsForm.autoSync),
+        syncIntervalMinutes: Number(settingsForm.syncIntervalMinutes) || 5,
       });
       setNotice(
-        response.data.data.creatorConnectionsUrl
-          ? 'Creator Connections settings saved. Sync will use this URL.'
-          : 'Creator Connections settings saved.',
+        response.data.data.autoSync
+          ? `Settings saved. Automatic sync is on - every ${response.data.data.syncIntervalMinutes} minute(s).`
+          : 'Settings saved. Automatic sync is off.',
       );
       await load();
     } catch (requestError) {
@@ -357,6 +368,44 @@ export default function AmazonAccountCard() {
                     placeholder="GUSTO"
                   />
                 </Field>
+
+                <div className="rounded-lg border border-line bg-slate-50/60 p-3">
+                  <label className="flex items-center gap-2 text-xs font-medium text-ink">
+                    <input
+                      type="checkbox"
+                      className="h-3.5 w-3.5 accent-brand-600"
+                      checked={settingsForm.autoSync}
+                      onChange={(event) =>
+                        setSettingsForm((form) => ({ ...form, autoSync: event.target.checked }))
+                      }
+                    />
+                    Sync automatically
+                  </label>
+
+                  <div className="mt-2 flex items-center gap-2">
+                    <span className="text-[11px] text-ink-muted">Every</span>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={1440}
+                      className="w-20"
+                      value={settingsForm.syncIntervalMinutes}
+                      onChange={(event) =>
+                        setSettingsForm((form) => ({
+                          ...form,
+                          syncIntervalMinutes: event.target.value,
+                        }))
+                      }
+                    />
+                    <span className="text-[11px] text-ink-muted">minutes</span>
+                  </div>
+
+                  <p className="mt-2 text-[11px] leading-relaxed text-ink-soft">
+                    First sync reads the newest 3 conversations. After that only new/unread messages
+                    are opened - already-imported messages are not read again.
+                  </p>
+                </div>
+
                 <Button size="sm" onClick={saveSettings} loading={settingsBusy === 'save'}>
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   Save settings

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { asyncHandler } from '../../utils/asyncHandler.js';
+import { logger } from '../../config/logger.js';
 import { runAutomationPass } from '../automation/automation.service.js';
+import { reloadSyncSchedule } from '../automation/sync-scheduler.js';
 import { ADAPTER_MODES, MARKETPLACES } from '../../domain/constants.js';
 import {
   clearBrowserSession,
@@ -38,6 +40,8 @@ export const sessionImportSchema = z.object({
 export const settingsSchema = z.object({
   creatorConnectionsUrl: z.string().trim().max(1000).optional().or(z.literal('')),
   brandName: z.string().trim().max(120).optional().or(z.literal('')),
+  autoSync: z.boolean().optional(),
+  syncIntervalMinutes: z.coerce.number().int().min(1).max(1440).optional(),
 });
 
 export const status = asyncHandler(async (_req, res) => {
@@ -129,5 +133,12 @@ export const settings = asyncHandler(async (_req, res) => {
 });
 
 export const settingsUpdate = asyncHandler(async (req, res) => {
-  res.json({ data: await updateAmazonSettings(req.body, req) });
+  const settings = await updateAmazonSettings(req.body, req);
+
+  // Apply a changed interval immediately; no server restart or env edit.
+  await reloadSyncSchedule().catch((error) => {
+    logger.warn('Could not apply the new auto-sync interval', { error: error.message });
+  });
+
+  res.json({ data: settings });
 });

@@ -1,4 +1,5 @@
 import { config } from '../../config/env.js';
+import { getSyncScheduleState } from '../automation/sync-scheduler.js';
 import {
   AWAITING_APPROVAL_STATUSES,
   FULFILLED_ORDER_STATUSES,
@@ -86,6 +87,8 @@ export async function getOverview() {
       reviewReason: message.draft?.reviewReason ?? message.classification?.reason,
     }));
 
+  const syncSchedule = getSyncScheduleState();
+
   return {
     stats: {
       totalCreators,
@@ -107,6 +110,9 @@ export async function getOverview() {
       enabled: config.amazon.automationEnabled,
       pollCron: config.amazon.messagePollCron,
       isMock: config.amazon.adapter === 'mock',
+      autoSync: syncSchedule.enabled,
+      syncIntervalMinutes: syncSchedule.intervalMinutes,
+      nextSyncAt: syncSchedule.nextRunAt,
     },
     generatedAt: now,
   };

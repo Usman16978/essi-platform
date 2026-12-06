@@ -282,8 +282,10 @@ export default function OverviewPage() {
               title="Automation"
               subtitle="Background pipeline status."
               action={
-                <Badge tone={data?.automation?.enabled ? 'success' : 'neutral'} dot>
-                  {data?.automation?.enabled ? 'Enabled' : 'Paused'}
+                <Badge tone={data?.automation?.autoSync ? 'success' : 'neutral'} dot>
+                  {data?.automation?.autoSync
+                    ? `Every ${data.automation.syncIntervalMinutes} min`
+                    : 'Paused'}
                 </Badge>
               }
             />
@@ -295,8 +297,10 @@ export default function OverviewPage() {
                   <span className="text-amber-700">Demo data</span>
                 )}
               </KeyValueRow>
-              <KeyValueRow label="Poll schedule" mono>
-                {data?.automation?.pollCron ?? '—'}
+              <KeyValueRow label="Sync schedule" mono>
+                {data?.automation?.autoSync
+                  ? `Every ${data.automation.syncIntervalMinutes} minute(s)`
+                  : 'Manual'}
               </KeyValueRow>
               <KeyValueRow label="Connection">
                 {data?.connection ? (

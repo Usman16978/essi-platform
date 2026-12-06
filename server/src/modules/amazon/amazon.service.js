@@ -43,7 +43,10 @@ export async function getAmazonStatus() {
     health,
     healthError,
     automation: {
-      enabled: config.amazon.automationEnabled,
+      // Dashboard-controlled sync (the old env switch is only a fallback).
+      enabled: Boolean(connection?.autoSync) || config.amazon.automationEnabled,
+      autoSync: Boolean(connection?.autoSync),
+      syncIntervalMinutes: connection?.syncIntervalMinutes ?? 5,
       pollCron: config.amazon.messagePollCron,
     },
   };
@@ -250,10 +253,16 @@ export async function getAmazonSettings() {
     adapter: config.amazon.adapter,
     creatorConnectionsUrl: connection?.creatorConnectionsUrl ?? config.amazon.creatorConnectionsUrl ?? '',
     brandName: connection?.brandName ?? config.amazon.brandName ?? '',
+    autoSync: connection?.autoSync ?? false,
+    syncIntervalMinutes: connection?.syncIntervalMinutes ?? 5,
+    lastSyncAt: connection?.lastSyncAt ?? null,
   };
 }
 
-export async function updateAmazonSettings({ creatorConnectionsUrl, brandName }, req) {
+export async function updateAmazonSettings(
+  { creatorConnectionsUrl, brandName, autoSync, syncIntervalMinutes },
+  req,
+) {
   const connection = await AmazonConnection.findOne({ isActive: true });
   if (!connection) {
     throw ApiError.conflict('Link the Seller Central account before saving Creator Connections settings.', {
@@ -263,6 +272,18 @@ export async function updateAmazonSettings({ creatorConnectionsUrl, brandName },
 
   connection.creatorConnectionsUrl = creatorConnectionsUrl?.trim() || undefined;
   connection.brandName = brandName?.trim() || undefined;
+
+  if (autoSync !== undefined) {
+    connection.autoSync = Boolean(autoSync);
+  }
+
+  if (syncIntervalMinutes !== undefined) {
+    const minutes = Number(syncIntervalMinutes);
+    if (Number.isFinite(minutes)) {
+      connection.syncIntervalMinutes = Math.min(1_440, Math.max(1, Math.round(minutes)));
+    }
+  }
+
   await connection.save();
 
   setInboxRuntimeConfig({
@@ -277,6 +298,8 @@ export async function updateAmazonSettings({ creatorConnectionsUrl, brandName },
     metadata: {
       creatorConnectionsUrl: connection.creatorConnectionsUrl,
       brandName: connection.brandName,
+      autoSync: connection.autoSync,
+      syncIntervalMinutes: connection.syncIntervalMinutes,
     },
     req,
   });

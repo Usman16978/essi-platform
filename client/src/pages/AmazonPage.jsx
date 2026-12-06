@@ -309,8 +309,10 @@ export default function AmazonPage() {
                   icon={Workflow}
                   label="Automation"
                   value={
-                    <Badge tone={status.automation?.enabled ? 'success' : 'warning'} dot>
-                      {status.automation?.enabled ? 'Enabled' : 'Paused'}
+                    <Badge tone={status.automation?.autoSync ? 'success' : 'warning'} dot>
+                      {status.automation?.autoSync
+                        ? `Every ${status.automation.syncIntervalMinutes} min`
+                        : 'Manual'}
                     </Badge>
                   }
                 />

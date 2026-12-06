@@ -36,9 +36,11 @@ The two badges tell you the truth at a glance: **Session saved** (cookies stored
 
 ## 3. Sync
 
-Settings → **Sync inbox now**
+**Automatic (recommended):** Settings → tick **Sync automatically** and set **Every … minutes** (for
+example 2). The first sync reads the newest 3 conversations; every later sync opens **only unread
+threads**, so messages that are already in the dashboard are never read again.
 
-A sync reads the **newest 3 conversations** and can take 1–2 minutes — wait for the green message.
+**Manual:** Settings → **Sync inbox now**. A sync can take 1–2 minutes — wait for the green message.
 It never scrolls your whole inbox.
 
 ---

@@ -46,6 +46,8 @@ const amazonConnectionSchema = new mongoose.Schema(
     },
     connectedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     connectedAt: { type: Date },
+    /** UI-controlled background sync (no env edit needed). */
+    autoSync: { type: Boolean, default: false },
     syncIntervalMinutes: { type: Number, default: 5, min: 1, max: 1440 },
   },
   baseSchemaOptions,
